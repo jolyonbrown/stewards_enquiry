@@ -21,6 +21,8 @@ def test_fixtures_live_inside_code_location():
     assert sorted(p.stem for p in (fixtures / "findings").glob("*.json")) == [
         "crypto-mining",
         "ssh-bruteforce",
+        "ssh-bruteforce-dev",
+        "ssh-bruteforce-staging",
         "tor-recon",
     ]
     assert (fixtures / "ip_reputation.json").is_file()

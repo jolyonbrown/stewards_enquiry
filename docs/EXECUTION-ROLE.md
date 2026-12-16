@@ -48,8 +48,8 @@ outgrows it.
 
 1. **IAM** (this role): the agent cannot act on the account — the permissions
    to execute containment do not exist.
-2. **Code**: `propose_containment` has no execution path and cannot emit any
-   status but `pending_approval` (tested, enum-pinned to the schema).
+2. **Code**: `policy.py` decides every requested action outside the model, and
+   the executor is simulated: it appends to a local file and has no AWS client.
 3. **CI**: `verify_readonly.sh` fails the build on any mutating AWS call
    shape, regression-tested against reviewer-found bypasses.
 4. **Validation**: verdicts must be schema-valid, policy-valid, and grounded

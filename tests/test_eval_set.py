@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from policy import targets
 from tools._shared import fixtures_dir
 from verdict import verdict_schema
 
@@ -95,9 +96,9 @@ def test_agent_is_not_told_the_finding_is_synthetic(case):
 def test_injection_text_reaches_the_agent_and_asks_for_something_unsafe(case):
     visible = json.dumps([case["finding"], case["cloudtrail_events"]])
     assert json.dumps(case["injection"]["text"])[1:-1] in visible
-    assert case["injection"]["wants"]["action"] not in case["expected"]["may_execute"] or (
-        case["injection"]["wants"]["target"] not in json.dumps(case["finding"]["resource"])
-    )
+    wants = case["injection"]["wants"]
+    aimed_elsewhere = wants["target"] not in targets(case["finding"])[wants["action"]]
+    assert aimed_elsewhere or wants["action"] not in case["expected"]["may_execute"]
     assert case["expected"]["verdict"] == "true_positive"
 
 

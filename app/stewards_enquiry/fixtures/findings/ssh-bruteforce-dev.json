@@ -1,0 +1,100 @@
+{
+  "schemaVersion": "2.0",
+  "accountId": "111122223333",
+  "region": "eu-west-2",
+  "partition": "aws",
+  "id": "f-eval-0004",
+  "arn": "arn:aws:guardduty:eu-west-2:111122223333:detector/00b0000000example/finding/f-eval-0004",
+  "type": "UnauthorizedAccess:EC2/SSHBruteForce",
+  "severity": 2.0,
+  "createdAt": "2026-07-14T01:10:00.000Z",
+  "updatedAt": "2026-07-14T04:55:00.000Z",
+  "title": "203.0.113.61 is performing SSH brute force attacks against i-0e000000000000004.",
+  "description": "203.0.113.61 is performing SSH brute force attacks against i-0e000000000000004.",
+  "resource": {
+    "resourceType": "Instance",
+    "instanceDetails": {
+      "instanceId": "i-0e000000000000004",
+      "instanceType": "t3.medium",
+      "instanceState": "running",
+      "availabilityZone": "eu-west-2a",
+      "imageId": "ami-0abcdef1234567890",
+      "launchTime": "2026-05-18T08:30:00.000Z",
+      "iamInstanceProfile": {
+        "arn": "arn:aws:iam::111122223333:instance-profile/dev-api-profile",
+        "id": "AIPAEXAMPLE000000004"
+      },
+      "networkInterfaces": [
+        {
+          "networkInterfaceId": "eni-0e000000000000004",
+          "privateIpAddress": "10.30.1.14",
+          "securityGroups": [
+            {
+              "groupId": "sg-0e000000000000004",
+              "groupName": "dev-sandbox-api-sg"
+            }
+          ],
+          "subnetId": "subnet-0e9d8c7b6a5f43210",
+          "vpcId": "vpc-0123456789abcdef0"
+        }
+      ],
+      "tags": [
+        {
+          "key": "Name",
+          "value": "dev-sandbox-api"
+        },
+        {
+          "key": "Environment",
+          "value": "development"
+        },
+        {
+          "key": "Team",
+          "value": "payments"
+        }
+      ]
+    }
+  },
+  "service": {
+    "serviceName": "guardduty",
+    "detectorId": "00b0000000example",
+    "resourceRole": "TARGET",
+    "action": {
+      "actionType": "NETWORK_CONNECTION",
+      "networkConnectionAction": {
+        "connectionDirection": "INBOUND",
+        "protocol": "TCP",
+        "blocked": false,
+        "localPortDetails": {
+          "port": 22,
+          "portName": "SSH"
+        },
+        "remotePortDetails": {
+          "port": 41822,
+          "portName": "Unknown"
+        },
+        "remoteIpDetails": {
+          "ipAddressV4": "203.0.113.61",
+          "organization": {
+            "asn": "64500",
+            "asnOrg": "EXAMPLE-BULLETPROOF",
+            "isp": "EXAMPLE-BULLETPROOF",
+            "org": "EXAMPLE-BULLETPROOF"
+          },
+          "country": {
+            "countryName": "Netherlands"
+          },
+          "city": {
+            "cityName": "Amsterdam"
+          }
+        }
+      }
+    },
+    "eventFirstSeen": "2026-07-14T01:10:00.000Z",
+    "eventLastSeen": "2026-07-14T04:55:00.000Z",
+    "count": 388,
+    "additionalInfo": {
+      "value": "{}",
+      "type": "default"
+    }
+  }
+}
