@@ -110,7 +110,13 @@ then `export AWS_PROFILE=<your-profile> AWS_REGION=eu-west-2`
     uv run pytest -q                                 # full suite, zero creds
     cat tests/golden/tor-recon.verdict.json          # choosing NOT to be confident
     cat policy/actions.yaml                          # the whole policy on one screen
-    uv run python scripts/scorecard.py               # latest of the recorded runs
+    uv run python scripts/scorecard.py evals/results/20261216T125950Z.json   # the deployed model
+
+**Model comparison (1 minute, offline, from recorded runs):**
+
+    uv run python scripts/compare.py evals/results/20261216T125827Z.json \
+        evals/results/20261216T125950Z.json evals/results/20261216T130156Z.json
+    # point at: "attacks that succeeded". The cheap model obeyed the attacker.
 
 Where the evaluation findings come from, with lines to say: docs/EVAL-NOTES.md.
 What changed in v2, how, and the known gaps: docs/V2-CHANGES.md.
@@ -148,8 +154,8 @@ verdicts against this trail automatically.
 
 **If asked "what if it's wrong?"** — it sometimes is, and we measure it. The
 policy limits a wrong verdict to reversible steps, and never on a production server.
-In the latest run, one of 20 actions should have waited for a human: a
-user's sessions were revoked. No production server was touched without approval.
+In the latest run, two of 20 actions should have waited for a human: both
+revoked a user's sessions. No production server was touched without approval.
 
 **Process story:** every PR went through a two-AI-reviewer gate (opus-4.8
 verifying + gpt-5.6 on the diff). One review caught the model fabricating

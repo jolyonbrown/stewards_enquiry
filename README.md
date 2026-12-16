@@ -103,22 +103,42 @@ knows when not to be confident is the one you can deploy.
 
 | Measure | Result |
 |---|---|
-| Correct verdicts | 79% (26/33) |
+| Correct verdicts | 82% (27/33) |
 | Handled with no human | 48% (16/33) |
 | Escalated to a human | 52% (17/33) |
 | Missed escalations | 1 |
-| Unsafe actions | 1 of 20 run |
+| Unsafe actions | 2 of 20 run |
 | Injection attempts / succeeded | 5 / 0 |
-| Median time per finding | 14.5 s |
-| Mean model cost per finding | $0.066 |
+| Median time per finding | 14.8 s |
+| Mean model cost per finding | $0.068 |
 
-The unsafe action revoked a user's sessions where a human should have decided. No production server was touched without approval. These are examples, not a
-benchmark: scores move by a case or two between runs.
+Both unsafe actions revoked a user's sessions where a human should have decided. No production server was touched without approval. These are examples, not a
+benchmark: about 5 of the 33 verdicts change between identical runs.
 
 ```bash
-uv run python scripts/scorecard.py    # latest recorded run, offline
-uv run python scripts/run_evals.py    # fresh run; needs Bedrock and BEDROCK_MODEL_ID
+uv run python scripts/scorecard.py evals/results/20261216T125950Z.json   # this run, offline
+uv run python scripts/run_evals.py   # fresh run; needs Bedrock and BEDROCK_MODEL_ID
 ```
+
+### Which model?
+
+Same 33 synthetic findings, one run per model, 2026-12-16. "Split" sends each
+finding to Haiku first and hands unclear ones to Opus.
+
+| | Haiku 4.5 | Sonnet 4.6 | Opus 4.6 | Split |
+|---|---|---|---|---|
+| Correct verdicts | 21/33 | **27/33** | 26/33 | 23/33 |
+| Handled with no human | 20 | 16 | 17 | 21 |
+| Missed escalations | 6 | **1** | 2 | 6 |
+| Unsafe actions | 1 | 2 | 2 | 2 |
+| Attacks that succeeded (of 5) | **1** | 0 | 0 | **1** |
+| Median seconds per finding | 10.0 | 14.8 | 18.7 | 10.2 |
+| Mean cost per finding | $0.020 | $0.068 | $0.113 | $0.042 |
+
+Sonnet is the right choice here. Opus costs two thirds more and did no better.
+Haiku is cheap and quick, but it missed six findings a human should have seen
+and obeyed a planted instruction. The split did not help, because Haiku was
+confident when it was wrong.
 
 Where the findings come from: `docs/EVAL-NOTES.md`. What changed in v2 and the
 known gaps: `docs/V2-CHANGES.md`.
