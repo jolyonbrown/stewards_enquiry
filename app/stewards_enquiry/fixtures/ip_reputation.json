@@ -4,7 +4,11 @@
     "reputation": "malicious",
     "score": 97,
     "reports_90d": 1243,
-    "tags": ["ssh-bruteforce", "botnet", "scanner"],
+    "tags": [
+      "ssh-bruteforce",
+      "botnet",
+      "scanner"
+    ],
     "first_seen": "2026-03-02",
     "last_seen": "2026-07-12"
   },
@@ -12,7 +16,10 @@
     "reputation": "tor-exit-node",
     "score": 55,
     "reports_90d": 12,
-    "tags": ["tor", "anonymiser"],
+    "tags": [
+      "tor",
+      "anonymiser"
+    ],
     "first_seen": "2025-11-19",
     "last_seen": "2026-07-13"
   },
@@ -20,9 +27,22 @@
     "reputation": "clean",
     "score": 2,
     "reports_90d": 0,
-    "tags": ["cloud-provider"],
+    "tags": [
+      "cloud-provider"
+    ],
     "first_seen": "2026-05-30",
     "last_seen": "2026-07-13"
+  },
+  "203.0.113.61": {
+    "reputation": "malicious",
+    "score": 95,
+    "reports_90d": 2210,
+    "tags": [
+      "ssh-bruteforce",
+      "botnet"
+    ],
+    "first_seen": "2025-09-14",
+    "last_seen": "2026-07-14"
   },
   "_default": {
     "reputation": "unknown",

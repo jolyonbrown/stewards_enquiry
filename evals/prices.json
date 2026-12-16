@@ -1,0 +1,6 @@
+{
+  "_comment": "USD per million tokens, on-demand, eu-west-2 regional (eu.) profiles, no caching. From the AWS Price List API (AmazonBedrockFoundationModels) on 2026-12-16.",
+  "eu.anthropic.claude-haiku-4-5-20251001-v1:0": { "input": 1.1, "output": 5.5 },
+  "eu.anthropic.claude-sonnet-4-6": { "input": 3.3, "output": 16.5 },
+  "eu.anthropic.claude-opus-4-6-v1": { "input": 5.5, "output": 27.5 }
+}

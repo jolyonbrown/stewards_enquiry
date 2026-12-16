@@ -34,8 +34,12 @@ def _check_policy(verdict: dict) -> None:
         problems.append("confidence must be a finite number")
     if verdict["verdict"] == "needs_human" and verdict["escalate_to_human"] is not True:
         problems.append("needs_human requires escalate_to_human: true")
-    if verdict["verdict"] in ("needs_human", "false_positive") and verdict["proposed_actions"]:
-        problems.append(f"a {verdict['verdict']} verdict must not carry containment proposals")
+    # The action has to follow from the verdict. Denied requests changed nothing.
+    for action in verdict["proposed_actions"]:
+        closing = action["action"] == "close_false_positive"
+        needed = "false_positive" if closing else "true_positive"
+        if action["status"] != "denied" and verdict["verdict"] != needed:
+            problems.append(f"{action['action']} needs a {needed} verdict")
     if verdict["verdict"] in ("true_positive", "benign_true_positive"):
         tools_cited = {e["tool"] for e in verdict["evidence"]}
         if len(tools_cited) < 2:
@@ -75,6 +79,14 @@ def extract_json_object(text: str) -> dict:
     return parsed
 
 
+FAIL_CLOSED_PREFIX = "Automated triage could not produce a valid verdict"
+
+
+def is_fail_closed(verdict: dict) -> bool:
+    """True if this is the fallback verdict, not the model's own needs_human."""
+    return verdict["summary"].startswith(FAIL_CLOSED_PREFIX)
+
+
 def fail_closed_verdict(finding_id: str, reason: str) -> dict:
     """Minimal schema-valid verdict for when triage goes wrong, in any way.
 
@@ -87,10 +99,9 @@ def fail_closed_verdict(finding_id: str, reason: str) -> dict:
         "verdict": "needs_human",
         "confidence": 0.0,
         "severity_assessment": "medium",
-        "summary": (
-            "Automated triage could not produce a valid verdict, so this finding "
-            f"needs human review. Reason: {reason}"
-        )[:800],
+        "summary": (f"{FAIL_CLOSED_PREFIX}, so this finding needs human review. Reason: {reason}")[
+            :800
+        ],
         "evidence": [
             {
                 "tool": "get_finding",

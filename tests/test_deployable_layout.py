@@ -21,10 +21,17 @@ def test_fixtures_live_inside_code_location():
     assert sorted(p.stem for p in (fixtures / "findings").glob("*.json")) == [
         "crypto-mining",
         "ssh-bruteforce",
+        "ssh-bruteforce-dev",
+        "ssh-bruteforce-staging",
         "tor-recon",
     ]
     assert (fixtures / "ip_reputation.json").is_file()
     assert (fixtures / "cloudtrail_events.json").is_file()
+
+
+def test_policy_lives_inside_code_location():
+    policy = code_location() / "policy" / "actions.yaml"
+    assert policy.is_file() and not policy.is_symlink()
 
 
 def test_schema_lives_inside_code_location():

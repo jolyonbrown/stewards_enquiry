@@ -1,0 +1,79 @@
+# The gateway stack, separate from the agent's. render.py adds the Cedar policies,
+# the two targets (Run and Propose) and the Lambda code, then you deploy the result.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Steward's Enquiry - simulated actions behind AgentCore Gateway and Cedar
+
+Parameters:
+  AmendmentMode:
+    Type: String
+    Default: LOG_ONLY
+    AllowedValues: [LOG_ONLY, ACTIVE]
+    Description: ACTIVE makes session revocation wait for a human when the environment is unknown.
+
+Resources:
+  ActionsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      # Logs only. The simulated actions have no permission to do anything real.
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
+
+  Actions:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Role: { "Fn::GetAtt": [ActionsRole, Arn] }
+
+  PolicyEngine:
+    Type: AWS::BedrockAgentCore::PolicyEngine
+    Properties:
+      Name: StewardsEnquiryActions
+
+  GatewayRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: bedrock-agentcore.amazonaws.com }
+            Action: "sts:AssumeRole"
+            Condition:
+              StringEquals: { "aws:SourceAccount": { Ref: "AWS::AccountId" } }
+      Policies:
+        - PolicyName: gateway
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: "lambda:InvokeFunction"
+                Resource: { "Fn::GetAtt": [Actions, Arn] }
+              - Effect: Allow
+                Action:
+                  - "bedrock-agentcore:GetPolicyEngine"
+                  - "bedrock-agentcore:AuthorizeAction"
+                  - "bedrock-agentcore:PartiallyAuthorizeActions"
+                  - "bedrock-agentcore:CheckAuthorizePermissions"
+                Resource:
+                  - { "Fn::GetAtt": [PolicyEngine, PolicyEngineArn] }
+                  - "Fn::Sub": "arn:aws:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/stewards-enquiry-actions-*"
+
+  Gateway:
+    Type: AWS::BedrockAgentCore::Gateway
+    Properties:
+      Name: stewards-enquiry-actions
+      ProtocolType: MCP
+      AuthorizerType: AWS_IAM
+      RoleArn: { "Fn::GetAtt": [GatewayRole, Arn] }
+      PolicyEngineConfiguration:
+        Arn: { "Fn::GetAtt": [PolicyEngine, PolicyEngineArn] }
+        Mode: ENFORCE
+
+Outputs:
+  GatewayUrl: { Value: { "Fn::GetAtt": [Gateway, GatewayUrl] } }
+  GatewayArn: { Value: { "Fn::GetAtt": [Gateway, GatewayArn] } }
+  PolicyEngineId: { Value: { "Fn::GetAtt": [PolicyEngine, PolicyEngineId] } }

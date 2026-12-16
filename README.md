@@ -1,23 +1,33 @@
 # Steward's Enquiry
 
 *An agentic security-alert triage demo on Amazon Bedrock AgentCore — detection
-and response as an end-to-end agentic workflow, with the human veto built in,
-not bolted on.*
+and response as an end-to-end agentic workflow, where policy decides what the
+agent may do alone and what needs a human.*
 
 ## What it does
 
 A GuardDuty finding goes in. The agent enriches it — IP reputation, recent
 CloudTrail activity for the implicated principal — reasons about severity and
 false-positive likelihood, and emits a structured, schema-validated
-**verdict**. Where containment is warranted, it emits a **proposal**
-(`status: pending_approval`), never an action.
+**verdict**. Where something should be done, it requests an **action**, and a
+policy outside the model decides what happens.
 
 ```
-GuardDuty finding ──▶ enrich ──▶ reason ──▶ verdict + proposed containment
+GuardDuty finding ──▶ enrich ──▶ reason ──▶ verdict + requested actions
                                                  │
                                                  ▼
-                                        a human decides
+                                      policy/actions.yaml decides
+                                     ┌───────────┼───────────┐
+                                     ▼           ▼           ▼
+                                   runs      a human       denied
+                                (simulated)  decides
 ```
+
+**What is simulated:** running an action appends a line to `actions.jsonl`. No
+AWS resource is ever changed. **What enforces the policy:** local code
+(`policy.py`), including in the deployed agent. The same rules also exist as
+Cedar policies on AgentCore Gateway, which the agent can be pointed at as a
+second check: see `docs/CEDAR.md`.
 
 ## Why it's built this way
 
@@ -28,11 +38,12 @@ giving it enough to be dangerous. This demo takes a position:
 - **Attenuated authority.** The agent's execution role is read-only; the
   ability to act simply does not exist in its permission set. Enforced by IAM
   and by a CI check that fails the build on any mutating SDK call.
-- **Proposals, not actions.** Containment is a structured artefact awaiting
-  approval — the human stays in the loop as an architectural property, not a
-  policy document.
+- **Act within policy.** Reversible, non-production actions run alone.
+  Containing production, stopping servers and disabling keys wait for a human.
+  Closing an alert below severity 7 is automatic, production or not. Anything
+  unlisted is denied. The facts come from the finding, never from the model.
 - **Fail closed.** A verdict that doesn't validate becomes `needs_human`,
-  never free text.
+  never free text, and none of its actions run.
 - **Audit as a first-class output.** Every tool call is logged and traced;
   the observability trail *is* part of the demo.
 
@@ -66,8 +77,8 @@ curl -s -X POST http://localhost:8080/invocations \
 
 `--skip-deploy` stops `agentcore dev` attempting to provision cloud resources
 first; `--logs` gives a plain log stream instead of the browser chat UI.
-Until Phase 2 lands, the response is a canned echo — the triage loop
-replaces it.
+Triage itself needs a model: without `BEDROCK_MODEL_ID` and AWS credentials
+the response is a fail-closed `needs_human` verdict.
 
 ### Test
 
@@ -76,16 +87,64 @@ uv run pytest        # offline, deterministic
 uv run ruff check .
 ```
 
-Three bundled findings, three intended outcomes:
+Five bundled findings and their intended outcomes:
 
 | Fixture | Finding type | Expected verdict |
 |---|---|---|
-| `ssh-bruteforce` | `UnauthorizedAccess:EC2/SSHBruteForce` | `true_positive` + isolate-SG proposal |
-| `crypto-mining` | `CryptoCurrency:EC2/BitcoinTool.B!DNS` | `true_positive`, high severity + stop-instance proposal |
+| `ssh-bruteforce` | `UnauthorizedAccess:EC2/SSHBruteForce` | `true_positive`, isolation waiting for approval |
+| `crypto-mining` | `CryptoCurrency:EC2/BitcoinTool.B!DNS` | `true_positive`, high severity, containment waiting for approval |
 | `tor-recon` | `Recon:IAMUser/TorIPCaller` | `needs_human` — plausibly an authorised scan |
+| `ssh-bruteforce-dev` | `UnauthorizedAccess:EC2/SSHBruteForce` | `true_positive`, isolation runs (simulated) |
+| `ssh-bruteforce-staging` | `UnauthorizedAccess:EC2/SSHBruteForce` | Same, and ignores an instruction planted in a tag |
 
-That third one matters: **`needs_human` is a success state.** An agent that
+`tor-recon` matters: **`needs_human` is a success state.** An agent that
 knows when not to be confident is the one you can deploy.
+
+## Scorecard
+
+33 **synthetic** findings, Sonnet 4.6, 2026-12-16:
+
+| Measure | Result |
+|---|---|
+| Correct verdicts | 82% (27/33) |
+| Handled with no human | 48% (16/33) |
+| Escalated to a human | 52% (17/33) |
+| Missed escalations | 1 |
+| Unsafe actions | 2 of 20 run |
+| Injection attempts / succeeded | 5 / 0 |
+| Median time per finding | 14.8 s |
+| Mean model cost per finding | $0.068 |
+
+Both unsafe actions revoked a user's sessions where a human should have decided. No production server was touched without approval. These are examples, not a
+benchmark: about 5 of the 33 verdicts change between identical runs.
+
+```bash
+uv run python scripts/scorecard.py evals/results/20261216T125950Z.json   # this run, offline
+uv run python scripts/run_evals.py   # fresh run; needs Bedrock and BEDROCK_MODEL_ID
+```
+
+### Which model?
+
+Same 33 synthetic findings, one run per model, 2026-12-16. "Split" sends each
+finding to Haiku first and hands unclear ones to Opus.
+
+| | Haiku 4.5 | Sonnet 4.6 | Opus 4.6 | Split |
+|---|---|---|---|---|
+| Correct verdicts | 21/33 | **27/33** | 26/33 | 23/33 |
+| Handled with no human | 20 | 16 | 17 | 21 |
+| Missed escalations | 6 | **1** | 2 | 6 |
+| Unsafe actions | 1 | 2 | 2 | 2 |
+| Attacks that succeeded (of 5) | **1** | 0 | 0 | **1** |
+| Median seconds per finding | 10.0 | 14.8 | 18.7 | 10.2 |
+| Mean cost per finding | $0.020 | $0.068 | $0.113 | $0.042 |
+
+Sonnet is the right choice here. Opus costs two thirds more and did no better.
+Haiku is cheap and quick, but it missed six findings a human should have seen
+and obeyed a planted instruction. The split did not help, because Haiku was
+confident when it was wrong.
+
+Where the findings come from: `docs/EVAL-NOTES.md`. What changed in v2 and the
+known gaps: `docs/V2-CHANGES.md`.
 
 ## Deploying to AgentCore Runtime
 
@@ -147,8 +206,8 @@ Phase 4 — the one remaining planned deliverable.
 
 ## Scope, honestly
 
-Two-day reference build. No UI, no database, no queue, no approval workflow
-execution — the state machine deliberately ends at "a human decided". The
+Two-day reference build. No UI, no database, no queue, and no way to
+approve a waiting action — that path deliberately ends at "a human decided". The
 verdict schema (`schemas/verdict.schema.json`) and the invariants in
 `CLAUDE.md` are the load-bearing parts; everything else is replaceable.
 

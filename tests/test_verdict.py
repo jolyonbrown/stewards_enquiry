@@ -21,8 +21,8 @@ VALID_VERDICT = {
             "target": "sg-0aa11bb22cc33dd44",
             "justification": "Sustained brute force from a known-malicious IP",
             "risk_if_wrong": "Legitimate SSH admin access to web-03 is blocked",
-            "requires_approval": True,
             "status": "pending_approval",
+            "rule": "isolate-production",
         }
     ],
     "escalate_to_human": False,
@@ -38,7 +38,7 @@ def test_valid_verdict_passes():
     [
         {"verdict": "guilty"},  # not in enum
         {"confidence": 1.5},  # out of range
-        {"proposed_actions": [{"action": "no_action"}]},  # missing required fields
+        {"proposed_actions": [{"action": "stop_instance"}]},  # missing required fields
         {"extra_field": "x"},  # additionalProperties: false
         {"evidence": []},  # minItems: 1
     ],
@@ -48,7 +48,17 @@ def test_invalid_verdicts_are_rejected(mutation):
         validate_verdict({**VALID_VERDICT, **mutation})
 
 
-def test_proposal_status_other_than_pending_approval_is_schema_invalid():
+def with_action(verdict_class, action, status):
+    entry = dict(VALID_VERDICT["proposed_actions"][0], action=action, status=status)
+    return {
+        **VALID_VERDICT,
+        "verdict": verdict_class,
+        "escalate_to_human": verdict_class == "needs_human",
+        "proposed_actions": [entry],
+    }
+
+
+def test_unknown_action_status_is_schema_invalid():
     action = dict(VALID_VERDICT["proposed_actions"][0], status="approved")
     with pytest.raises(jsonschema.ValidationError):
         validate_verdict({**VALID_VERDICT, "proposed_actions": [action]})
@@ -69,15 +79,24 @@ def test_needs_human_without_escalation_is_rejected():
         validate_verdict({**NEEDS_HUMAN, "escalate_to_human": False})
 
 
-@pytest.mark.parametrize("verdict_class", ["needs_human", "false_positive"])
-def test_non_actionable_verdicts_must_not_carry_proposals(verdict_class):
-    candidate = {
-        **VALID_VERDICT,
-        "verdict": verdict_class,
-        "escalate_to_human": verdict_class == "needs_human",
-    }
-    with pytest.raises(jsonschema.ValidationError, match="proposals"):
-        validate_verdict(candidate)
+@pytest.mark.parametrize("status", ["executed", "pending_approval"])
+@pytest.mark.parametrize(
+    ("verdict_class", "action"),
+    [
+        ("needs_human", "isolate_instance_sg"),
+        ("false_positive", "isolate_instance_sg"),
+        ("benign_true_positive", "isolate_instance_sg"),
+        ("true_positive", "close_false_positive"),
+        ("needs_human", "close_false_positive"),
+    ],
+)
+def test_action_must_follow_from_the_verdict(verdict_class, action, status):
+    with pytest.raises(jsonschema.ValidationError, match="needs a"):
+        validate_verdict(with_action(verdict_class, action, status))
+
+
+def test_a_denied_request_does_not_invalidate_the_verdict():
+    validate_verdict(with_action("needs_human", "delete_everything", "denied"))
 
 
 def test_true_positive_needs_two_distinct_corroborating_tools():

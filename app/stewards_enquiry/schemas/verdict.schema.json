@@ -35,7 +35,13 @@
     },
     "severity_assessment": {
       "type": "string",
-      "enum": ["critical", "high", "medium", "low", "informational"]
+      "enum": [
+        "critical",
+        "high",
+        "medium",
+        "low",
+        "informational"
+      ]
     },
     "summary": {
       "type": "string",
@@ -49,11 +55,18 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["tool", "observation"],
+        "required": [
+          "tool",
+          "observation"
+        ],
         "properties": {
           "tool": {
             "type": "string",
-            "enum": ["get_finding", "lookup_ip", "query_cloudtrail"]
+            "enum": [
+              "get_finding",
+              "lookup_ip",
+              "query_cloudtrail"
+            ]
           },
           "input_digest": {
             "type": "string",
@@ -69,7 +82,7 @@
     },
     "proposed_actions": {
       "type": "array",
-      "description": "Empty array is valid and expected for FP / needs_human verdicts.",
+      "description": "Every action requested, with what the policy decided. Added by code from the tool trace, never written by the model.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -78,26 +91,20 @@
           "target",
           "justification",
           "risk_if_wrong",
-          "requires_approval",
-          "status"
+          "status",
+          "rule"
         ],
         "properties": {
           "action": {
             "type": "string",
-            "enum": [
-              "isolate_instance_sg",
-              "stop_instance",
-              "revoke_iam_sessions",
-              "disable_access_key",
-              "block_ip_nacl",
-              "quarantine_snapshot",
-              "no_action"
-            ]
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Not an enum: a denied request can name anything. policy/actions.yaml lists what is allowed."
           },
           "target": {
             "type": "string",
             "minLength": 1,
-            "description": "Resource identifier the action applies to (instance id, access key id, IP, etc.)"
+            "maxLength": 200
           },
           "justification": {
             "type": "string",
@@ -108,13 +115,21 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 400,
-            "description": "What breaks if this proposal is approved and the verdict was wrong"
-          },
-          "requires_approval": {
-            "const": true
+            "description": "What breaks if this action runs and the verdict was wrong"
           },
           "status": {
-            "const": "pending_approval"
+            "type": "string",
+            "enum": [
+              "executed",
+              "pending_approval",
+              "denied"
+            ],
+            "description": "executed means recorded by the simulated executor"
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The policy rule that decided the status"
           }
         }
       }
@@ -133,10 +148,18 @@
     {
       "description": "needs_human is meaningless if nobody is told to look",
       "if": {
-        "properties": { "verdict": { "const": "needs_human" } }
+        "properties": {
+          "verdict": {
+            "const": "needs_human"
+          }
+        }
       },
       "then": {
-        "properties": { "escalate_to_human": { "const": true } }
+        "properties": {
+          "escalate_to_human": {
+            "const": true
+          }
+        }
       }
     }
   ]

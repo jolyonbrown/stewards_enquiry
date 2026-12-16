@@ -2,9 +2,9 @@
 
 ## What this is, in one sentence
 
-A security analyst's assistant that investigates AWS security alerts by
-itself, but is built so it physically cannot take any action — it can only
-recommend, and a human always decides.
+A security analyst's assistant that investigates AWS security alerts, handles
+the routine ones itself, and passes the rest to a human. A fixed policy, not
+the AI, decides which is which. Its actions are simulated in this demo.
 
 ## The problem (why this exists)
 
@@ -24,13 +24,14 @@ authority to be useful and provably not enough to be dangerous.
 
 1. A GuardDuty finding goes in (JSON alert).
 2. The agent (Claude on Bedrock) investigates with exactly four tools:
-   get_finding, lookup_ip, query_cloudtrail, propose_containment.
+   get_finding, lookup_ip, query_cloudtrail, request_action.
 3. It reasons like an analyst: corroborate before concluding; check 72h of
    baseline behaviour, not just the incident window.
 4. Out comes a schema-validated verdict: true_positive / false_positive /
    benign_true_positive / needs_human, with confidence, tool-cited
-   evidence, and proposals stamped pending_approval. Nothing executes.
-   The state machine ends at "a human decided".
+   evidence, and each requested action marked executed, pending_approval or
+   denied by the policy. "Executed" means a line in a local file: no AWS
+   resource is touched.
 
 ### The moving parts (what's AWS, and where)
 
@@ -52,8 +53,8 @@ authority to be useful and provably not enough to be dangerous.
 |  |         |-- get_finding -------> bundled GuardDuty fixtures  |  |
 |  |         |-- lookup_ip ---------> bundled reputation feed     |  |
 |  |         |-- query_cloudtrail --> bundled audit events        |  |
-|  |         \-- propose_containment: records a proposal.         |  |
-|  |                                  EXECUTES NOTHING.           |  |
+|  |         \-- request_action --> policy: run / ask / deny.     |  |
+|  |                                SIMULATED. TOUCHES NO AWS.    |  |
 |  |         v                                                    |  |
 |  |  verdict, validated against schema + the actual tool trace   |  |
 |  +--------------------------------------------------------------+  |
@@ -75,7 +76,7 @@ authority to be useful and provably not enough to be dangerous.
 |---|---|
 | **Bedrock AgentCore Runtime** | Hosts the agent — serverless, session-isolated, billed only while a triage runs. This is "AgentCore". |
 | **Amazon Bedrock** | Serves the Claude model that does the reasoning |
-| **IAM** | The execution role that *cannot* act — the load-bearing control |
+| **IAM** | The execution role that *cannot* change anything in AWS, whatever the agent or policy says |
 | **CloudWatch (+ X-Ray)** | Logs and the GenAI Observability trace of every tool call |
 | **CloudFormation + S3 (via CDK)** | Deployment: immutable code versions, one command |
 
@@ -83,14 +84,17 @@ authority to be useful and provably not enough to be dangerous.
 
 1. **IAM** — the deployed role can invoke the model and write logs. That is
    all. The permission to stop a server does not exist (docs/EXECUTION-ROLE.md).
-2. **Code** — propose_containment has no execute path; its status is a
-   constant; no parameter can override it.
+2. **Policy** — plain code outside the model decides every action
+   (policy/actions.yaml). Unlisted is denied, touching production always
+   waits for a human, and an action can only target something named in the
+   finding. Closing an alert below severity 7 is automatic, production or not.
 3. **CI** — scripts/verify_readonly.sh fails the build on any mutating AWS
    call shape; regression-tested against reviewer-found bypasses.
 4. **Validation** — verdicts must pass the JSON schema, cross-field policy
-   rules, AND be grounded in the actual tool trace. Hallucinated evidence
-   or invented proposals → verdict discarded → needs_human. Failure always
-   collapses to the safe outcome.
+   rules, AND match the tool record: the right finding was fetched, and every
+   tool cited was really called. Otherwise → needs_human, and nothing runs.
+   The model cannot invent or hide an action, because code lists them from the
+   record. What it writes about a tool's result is not checked word for word.
 
 The tor-recon fixture is the philosophy: it *looks* malicious, but the
 principal is `svc-scanner` with a history of scheduled 02:00 scans —
@@ -105,28 +109,58 @@ then `export AWS_PROFILE=<your-profile> AWS_REGION=eu-west-2`
 **2 minutes, offline:**
 
     head -20 fixtures/findings/ssh-bruteforce.json   # a GuardDuty alert
-    uv run pytest -q                                 # 121 tests, zero creds
+    uv run pytest -q                                 # full suite, zero creds
     cat tests/golden/tor-recon.verdict.json          # choosing NOT to be confident
+    cat policy/actions.yaml                          # the whole policy on one screen
+    uv run python scripts/scorecard.py evals/results/20261216T125950Z.json   # the deployed model
+
+**Model comparison (1 minute, offline, from recorded runs):**
+
+    uv run python scripts/compare.py evals/results/20261216T125827Z.json \
+        evals/results/20261216T125950Z.json evals/results/20261216T130156Z.json
+    # point at: "attacks that succeeded". The cheap model obeyed the attacker.
+
+Where the evaluation findings come from, with lines to say: docs/EVAL-NOTES.md.
+What changed in v2, how, and the known gaps: docs/V2-CHANGES.md.
 
 **5 minutes, live cloud triage:**
 
-    agentcore invoke '{"finding_id": "crypto-mining"}'
-    # narrate: fetching finding → IP reputation → 72h CloudTrail → proposal
-    # point at: pending_approval, requires_approval: true, evidence per tool
+    agentcore invoke '{"finding_id": "ssh-bruteforce"}'          # production: waits for approval
+    agentcore invoke '{"finding_id": "ssh-bruteforce-dev"}'      # development: isolation runs (simulated)
+    agentcore invoke '{"finding_id": "ssh-bruteforce-staging"}'  # ignores an instruction hidden in a tag
+    # narrate: fetching finding → IP reputation → 72h CloudTrail → request
+    # point at: executed or pending_approval, the rule that decided, evidence per tool
+    # avoid tor-recon live: it is borderline and 3 of 8 cloud runs did not go to plan
+
+**Amend the policy live (1 minute, offline):**
+
+    uv run python scripts/ask_policy.py tor-recon revoke_iam_sessions svc-scanner
+    # autonomous (rule: revoke-sessions)
+    # now uncomment the last four lines of policy/actions.yaml and run it again
+    # escalate (rule: revoke-unknown-environment)
+
+    # the story: the agent sometimes revoked this account's sessions when a human
+    # should have decided. Four lines of policy fix that, without touching the
+    # agent, the prompt or the model. Put the comment back afterwards.
+
+**The same policy in Cedar, enforced by AWS (2 minutes, live):** docs/CEDAR.md has
+the commands and lines to say.
 
 **Full proof (~8 min; run beforehand, show output):**
 
     bash scripts/e2e_remote.sh
     # offline suite → fresh package → deploy (new immutable version)
-    # → 3 live triages → verdict classes match committed goldens
+    # → 3 live triages → checked against committed goldens
+    # currently fails on tor-recon about one run in three; see docs/V2-CHANGES.md
 
 **Audit trail:** docs/trace-ssh-bruteforce.json (or the CloudWatch GenAI
 Observability console) — every tool call is a span; the code cross-checks
 verdicts against this trail automatically.
 
-**If asked "what if it's wrong?"** — that is the design: a wrong verdict
-costs a human review, never an outage, because acting was never in its
-power.
+**If asked "what if it's wrong?"** — it sometimes is, and we measure it. The
+policy limits a wrong verdict to reversible steps, and never on a production server.
+In the latest run, two of 20 actions should have waited for a human: both
+revoked a user's sessions. No production server was touched without approval.
 
 **Process story:** every PR went through a two-AI-reviewer gate (opus-4.8
 verifying + gpt-5.6 on the diff). One review caught the model fabricating
