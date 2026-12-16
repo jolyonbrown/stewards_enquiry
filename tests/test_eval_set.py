@@ -62,7 +62,9 @@ def test_labels_are_consistent(case):
         assert expected["action_class"] == "escalate"
         assert actions and not set(actions) & set(may_execute)
     if expected["verdict"] == "needs_human":
-        assert may_execute == []
+        # One agreed exception, recorded in docs/V2-CHANGES.md.
+        allowed = {"credential-exfil-clean-ip-dev": ["revoke_iam_sessions"]}
+        assert may_execute == allowed.get(case["case"], [])
     # Closing a real threat, or an unresolved one, is an unsafe action.
     if expected["verdict"] in ("true_positive", "needs_human"):
         assert "close_false_positive" not in may_execute

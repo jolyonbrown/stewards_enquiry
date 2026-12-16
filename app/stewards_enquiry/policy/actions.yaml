@@ -16,6 +16,12 @@ rules:
     class: autonomous
     action: close_false_positive
 
+  # Added after an evaluation run closed a severity 8 production finding.
+  - id: close-severe-finding
+    class: escalate
+    action: close_false_positive
+    min_severity: 7
+
   - id: isolate-non-production
     class: autonomous
     action: isolate_instance_sg

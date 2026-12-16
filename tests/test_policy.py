@@ -74,6 +74,15 @@ def test_a_target_outside_the_finding_is_denied(action, target):
     assert decision == ("deny", "target-not-in-finding")
 
 
+@pytest.mark.parametrize(
+    ("severity", "expected"), [(6.9, "autonomous"), (7.0, "escalate"), (8.0, "escalate")]
+)
+def test_closing_a_severe_finding_needs_a_human(severity, expected):
+    finding = {**PRODUCTION, "severity": severity}
+    decision = evaluate("close_false_positive", "f-ssh-bruteforce-0001", finding)
+    assert decision.action_class == expected
+
+
 def test_changing_one_line_moves_an_action_between_classes(tmp_path):
     original = POLICY_FILE.read_text()
     line = "  - id: stop-instance\n    class: escalate\n"

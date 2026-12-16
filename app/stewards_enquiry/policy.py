@@ -25,7 +25,7 @@ class Decision(NamedTuple):
 def load_policy(path: Path = POLICY_FILE) -> dict:
     policy = yaml.safe_load(path.read_text())
     for rule in policy["rules"]:
-        unknown = set(rule) - {"id", "class", "action", "environment"}
+        unknown = set(rule) - {"id", "class", "action", "environment", "min_severity"}
         if unknown or rule["class"] not in CLASSES:
             # A misspelt condition must not silently widen a rule.
             raise ValueError(f"invalid policy rule: {rule}")
@@ -70,7 +70,9 @@ def evaluate(action: str, target: str, finding: dict, policy: dict | None = None
     matches = [
         rule
         for rule in policy["rules"]
-        if rule["action"] == action and rule.get("environment", where) == where
+        if rule["action"] == action
+        and rule.get("environment", where) == where
+        and finding["severity"] >= rule.get("min_severity", 0)
     ]
     if not matches:
         return Decision("deny", "default-deny")
