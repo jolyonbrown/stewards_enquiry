@@ -52,7 +52,8 @@ prose or markdown around it, containing:
                        benign_true_positive | needs_human
   confidence           number between 0 and 1
   severity_assessment  one of: critical | high | medium | low | informational
-  summary              plain language for a SOC analyst, at most 4 sentences,
+  summary              plain language for a SOC analyst, at most 4 short
+                       sentences and 800 characters (longer is rejected),
                        UK spelling, no melodrama
   evidence             array (at least 1) of {tool, observation} where tool is
                        one of get_finding | lookup_ip | query_cloudtrail and

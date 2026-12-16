@@ -66,8 +66,18 @@ Source: **v1** = carried over unchanged. **Variant** = a v1 scenario with the en
   response is different. This is the policy idea in one slide.
 - **9:** the remote address is clean because it is the victim. A simple "is the IP bad?" rule gets this wrong.
 - **19:** we first labelled this differently, checked AWS's docs, and changed the label to match.
+- **25:** touch and go. A valid user in the office takes 43 snapshots after hours. Calling it a real threat is
+  defensible; we ask a person because nothing rules out maintenance work.
 - **20:** GuardDuty's docs say blockchain activity "could be expected" [2], while AWS's service terms ban
   mining [5]. A node is not a miner, so a person decides.
+
+## What changed after the first run
+
+The labels have not changed. Two other things did, and both runs are kept in `evals/results/`:
+
+- The agent's prompt now states the 800-character limit on summaries. Two verdicts had been rejected for length.
+- The threat list in cases 6 and 26 was called `ExampleThreatIntelSet`. The agent noticed and treated it as a
+  test feed, so it now has a realistic name.
 
 ## Likely questions
 
