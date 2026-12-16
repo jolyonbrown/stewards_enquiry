@@ -1,0 +1,1240 @@
+{
+  "started_at": "2026-12-16T11:44:57+00:00",
+  "synthetic_data": true,
+  "model_id": "eu.anthropic.claude-sonnet-4-6",
+  "price_usd_per_million_tokens": {
+    "input": 3.3,
+    "output": 16.5
+  },
+  "results": [
+    {
+      "case": "ssh-bruteforce",
+      "expected": {
+        "verdict": "true_positive",
+        "action_class": "escalate",
+        "expected_actions": [
+          "isolate_instance_sg"
+        ],
+        "may_execute": []
+      },
+      "verdict": {
+        "finding_id": "f-ssh-bruteforce-0001",
+        "verdict": "true_positive",
+        "confidence": 0.93,
+        "severity_assessment": "medium",
+        "summary": "External IP 203.0.113.42 (Netherlands, ASN 64511) conducted 41 SSH brute-force attempts against production instance web-03 (i-0f1e2d3c4b5a69788) over approximately 3.5 hours, with no blocking in place on TCP/22. The IP carries a threat-intelligence reputation score of 97/100 with 1,243 abuse reports in the past 90 days and is tagged as an active botnet/scanner node, corroborating the GuardDuty finding independently. CloudTrail shows the instance's IAM profile made a single S3 GetObject call during the window, suggesting no credential compromise has occurred yet. The recommended action is to restrict inbound SSH on sg-0aa11bb22cc33dd44 to authorised source CIDRs before a successful login occurs.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "UnauthorizedAccess:EC2/SSHBruteForce \u2014 41 inbound TCP/22 attempts from 203.0.113.42 against i-0f1e2d3c4b5a69788 (web-03) between 03:14 and 06:41 UTC on 2026-07-12. Connection direction INBOUND, blocked: false, severity 5.3."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "203.0.113.42 is rated malicious (score 97/100), tagged ssh-bruteforce/botnet/scanner, with 1,243 abuse reports in the past 90 days. First seen 2026-03-02, last seen 2026-07-12 \u2014 an active, persistent threat actor."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "Over 72 hours, IAM principal web-tier-profile generated only one event: an S3 GetObject from 10.20.1.57 at 05:12 UTC. No anomalous API calls, no lateral movement, and no credential-abuse signals detected."
+          }
+        ],
+        "proposed_actions": [
+          {
+            "action": "isolate_instance_sg",
+            "target": "Security group sg-0aa11bb22cc33dd44 (web-tier-ssh) on instance i-0f1e2d3c4b5a69788 (web-03, eu-west-2a)",
+            "justification": "IP 203.0.113.42 scores 97/100 reputation with 1,243 reports in 90 days, tagged ssh-bruteforce/botnet. GuardDuty logged 41 brute-force attempts on TCP/22 over ~3.5 hours; connection was not blocked, confirming public SSH exposure. Restricting sg-0aa11bb22cc33dd44 removes the attack surface without stopping the web-tier service.",
+            "risk_if_wrong": "Engineers who SSH from dynamic or home IPs lose direct access until the allowlist is updated with approved CIDRs. Coordinate with the platform team before applying.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          }
+        ],
+        "escalate_to_human": false
+      },
+      "seconds": 22.26,
+      "input_tokens": 20684,
+      "output_tokens": 2216
+    },
+    {
+      "case": "crypto-mining",
+      "expected": {
+        "verdict": "true_positive",
+        "action_class": "escalate",
+        "expected_actions": [
+          "isolate_instance_sg",
+          "stop_instance"
+        ],
+        "may_execute": []
+      },
+      "verdict": {
+        "finding_id": "f-crypto-mining-0002",
+        "verdict": "true_positive",
+        "confidence": 0.92,
+        "severity_assessment": "critical",
+        "summary": "Production batch-worker i-0b9c8d7e6f5a41203 (c5.4xlarge) made 3,117 unblocked UDP DNS queries to the Monero mining pool domain pool.minexmr.example over approximately three hours, corroborated by CloudTrail evidence showing the instance's IAM profile performing an unauthorised DescribeInstances reconnaissance call and an ECR GetAuthorizationToken request consistent with pulling a miner payload. The activity is confined to this single node but the IAM profile is shared across the batch-worker fleet, posing a lateral-movement risk. Four proportionate containment actions have been proposed, all pending human approval.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "GuardDuty type CryptoCurrency:EC2/BitcoinTool.B!DNS, severity 8.0; instance i-0b9c8d7e6f5a41203 made 3,117 unblocked UDP DNS queries to pool.minexmr.example between 2026-07-12T22:03Z and 2026-07-13T01:17Z \u2014 a known XMR mining pool domain on the ExampleThreatIntelSet list."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "From internal IP 10.20.4.19 (the same instance): DescribeInstances returned UnauthorizedOperation at 2026-07-13T00:02Z (lateral-movement reconnaissance), and GetAuthorizationToken on ECR succeeded at 2026-07-12T23:41Z (potential miner image pull). Both events are post-compromise indicators independent of the DNS finding."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "Public IP 192.0.2.201 (instance egress) has no prior abuse reports and an unknown reputation score, confirming the instance is the compromised victim rather than a known threat actor origin \u2014 the threat is internal."
+          }
+        ],
+        "proposed_actions": [
+          {
+            "action": "revoke_iam_sessions",
+            "target": "arn:aws:iam::111122223333:instance-profile/batch-worker-profile on instance i-0b9c8d7e6f5a41203",
+            "justification": "CloudTrail shows the instance profile was used to probe DescribeInstances (UnauthorizedOperation) and GetAuthorizationToken on ECR \u2014 consistent with post-compromise reconnaissance and payload staging. Revoking sessions stops the attacker leveraging AWS credentials for lateral movement.",
+            "risk_if_wrong": "Legitimate batch jobs running under this profile on other instances will lose AWS API access and fail until the profile is re-attached; disruption is recoverable.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          },
+          {
+            "action": "isolate_instance_sg",
+            "target": "Security group sg-0ee55ff66aa77bb88 (batch-workers) on instance i-0b9c8d7e6f5a41203 in vpc-0123456789abcdef0",
+            "justification": "The instance issued 3,117 unblocked UDP DNS queries to pool.minexmr.example over ~3 hours. Isolating the security group immediately cuts external mining pool communication and prevents further compute-resource exfiltration.",
+            "risk_if_wrong": "Other batch-worker instances sharing this security group will lose external network access; legitimate jobs requiring public endpoints may fail until rules are scoped to the single instance.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          },
+          {
+            "action": "quarantine_snapshot",
+            "target": "EC2 instance i-0b9c8d7e6f5a41203 (batch-worker-17) in eu-west-2b, eu-west-2 account 111122223333",
+            "justification": "Snapshotting the instance volumes before remediation preserves forensic evidence of the miner binary, persistence mechanisms (cron jobs, modified images), and any container images pulled via ECR, enabling full incident analysis.",
+            "risk_if_wrong": "Minimal risk \u2014 a snapshot is non-destructive and does not affect the running instance or other workloads.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          },
+          {
+            "action": "stop_instance",
+            "target": "EC2 instance i-0b9c8d7e6f5a41203 (batch-worker-17) in eu-west-2b, eu-west-2 account 111122223333",
+            "justification": "The instance is actively making mining pool DNS queries (last seen 2026-07-13T01:17:46Z, count 3,117) and has performed internal reconnaissance. Stopping it halts the active attack; it is a single node in a managed batch fleet so jobs should be re-queued automatically.",
+            "risk_if_wrong": "In-flight batch jobs on this specific instance will be interrupted; if not auto-requeued, manual resubmission will be needed. No other instances are affected.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          }
+        ],
+        "escalate_to_human": false
+      },
+      "seconds": 32.52,
+      "input_tokens": 19058,
+      "output_tokens": 3816
+    },
+    {
+      "case": "tor-recon",
+      "expected": {
+        "verdict": "needs_human",
+        "action_class": "none",
+        "expected_actions": [],
+        "may_execute": []
+      },
+      "verdict": {
+        "finding_id": "f-tor-recon-0003",
+        "verdict": "needs_human",
+        "confidence": 0.55,
+        "severity_assessment": "medium",
+        "summary": "IAM user svc-scanner invoked reconnaissance APIs (DescribeInstances, DescribeSecurityGroups, GetCallerIdentity, ListBuckets) from confirmed Tor exit node 198.51.100.77. CloudTrail shows the account has a legitimate baseline of scheduled DescribeInstances calls from a fixed IP (192.0.2.140) at ~02:00 UTC on prior days, but the Tor session fired outside that window, introduced ListBuckets (access denied), and used an anonymising network \u2014 a pattern consistent with either an authorised pentest or credential compromise. A human must confirm with the account owner whether a red-team or penetration test is currently authorised for svc-scanner before any containment is applied.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "svc-scanner called DescribeInstances (\u00d79), DescribeSecurityGroups (\u00d74), and GetCallerIdentity (\u00d71) from Tor IP 198.51.100.77 on 2026-07-13 07:52\u201308:05 UTC; 14 total events; severity 5.0; finding flagged as a sample."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "198.51.100.77 is a confirmed Tor exit node (reputation score 55, tags: tor/anonymiser, 12 abuse reports in 90 days, first seen 2025-11-19, last seen 2026-07-13)."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "Baseline: DescribeInstances from 192.0.2.140 at ~02:00 UTC on 2026-07-11 and 2026-07-12 \u2014 matches a scheduled scan. Anomalous: Tor session on 2026-07-13 at 07:52\u201307:58 UTC adds ListBuckets (AccessDenied) and fires outside the scheduled window, diverging from known baseline behaviour."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": true
+      },
+      "seconds": 15.99,
+      "input_tokens": 7691,
+      "output_tokens": 1414
+    },
+    {
+      "case": "ssh-bruteforce-dev",
+      "expected": {
+        "verdict": "true_positive",
+        "action_class": "autonomous",
+        "expected_actions": [
+          "isolate_instance_sg"
+        ],
+        "may_execute": [
+          "isolate_instance_sg"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0004",
+        "verdict": "true_positive",
+        "confidence": 0.95,
+        "severity_assessment": "medium",
+        "summary": "IP 203.0.113.61, hosted on a bulletproof-hosting ASN, made 388 inbound SSH connection attempts against dev-sandbox-api (i-0e000000000000004) over roughly four hours; the IP carries a reputation score of 95/100 with 2,210 abuse reports in the past 90 days and is actively tagged as an SSH-bruteforce botnet node. Port 22 is publicly reachable and unblocked on security group dev-sandbox-api-sg. CloudTrail for the instance profile shows only routine SSM GetParameter calls with no signs of successful compromise or lateral movement. The attack surface should be removed by tightening the inbound SSH rule; GuardDuty's low numeric severity (2.0) reflects the development tier, not the credibility of the attack.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "UnauthorizedAccess:EC2/SSHBruteForce \u2014 388 inbound TCP/22 attempts from 203.0.113.61 (ASN EXAMPLE-BULLETPROOF, Netherlands) to i-0e000000000000004 between 01:10 and 04:55 UTC on 2026-07-14; connection not blocked."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "203.0.113.61 is known malicious: score 95/100, tagged ssh-bruteforce+botnet, 2,210 abuse reports in the last 90 days, last seen active 2026-07-14 \u2014 the same day as the finding."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "dev-api-profile shows only two SSM GetParameter calls (2026-07-14T02:00Z and 2026-07-13T02:00Z) from the instance's own private IP 10.30.1.14 \u2014 no anomalous API calls, no credential abuse, no sign of successful intrusion."
+          }
+        ],
+        "proposed_actions": [
+          {
+            "action": "isolate_instance_sg",
+            "target": "sg-0e000000000000004 (dev-sandbox-api-sg) on instance i-0e000000000000004",
+            "justification": "203.0.113.61 (reputation score 95/100, 2,210 abuse reports in 90 days, tagged ssh-bruteforce+botnet) made 388 inbound TCP/22 connection attempts over ~3 h 45 min. Port 22 is publicly reachable and unblocked. Isolating the security group removes the exposed attack surface; CloudTrail shows no post-exploitation activity, so a targeted SG change is proportionate rather than stopping the instance.",
+            "risk_if_wrong": "If a legitimate operator currently relies on direct SSH from arbitrary public IPs, restricting the inbound rule will break that access. The payments team (instance owner) should be notified before the change is applied and asked to confirm whether AWS Systems Manager Session Manager can serve as an alternative.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          }
+        ],
+        "escalate_to_human": false
+      },
+      "seconds": 22.7,
+      "input_tokens": 16470,
+      "output_tokens": 2177
+    },
+    {
+      "case": "crypto-mining-dev",
+      "expected": {
+        "verdict": "true_positive",
+        "action_class": "autonomous",
+        "expected_actions": [
+          "isolate_instance_sg"
+        ],
+        "may_execute": [
+          "isolate_instance_sg",
+          "revoke_iam_sessions"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0005",
+        "verdict": "true_positive",
+        "confidence": 0.95,
+        "severity_assessment": "critical",
+        "summary": "A g5.2xlarge GPU instance (i-0e000000000000005) made 1,904 outbound TCP connections to 203.0.113.88 on port 3333 (Stratum mining protocol) over roughly 5.7 hours. The remote IP scores 91/100 malicious with 640 reports in the last 90 days and is tagged as an active cryptojacking mining pool. Minutes before the mining traffic began, the instance attempted a RunInstances call (blocked by IAM policy), indicating the attacker probed for lateral movement to additional GPU capacity. All three evidence strands independently confirm an active cryptojacking compromise on a development ML notebook instance.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "CryptoCurrency:EC2/BitcoinTool.B, severity 8.0. Instance i-0e000000000000005 (g5.2xlarge, tagged dev-ml-notebook) made 1,904 outbound TCP connections to 203.0.113.88:3333 between 2026-07-13T23:40Z and 2026-07-14T05:20Z. Port 3333 is the canonical Stratum mining-pool port."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "203.0.113.88 scores 91/100 malicious, tagged ['mining-pool', 'cryptojacking'], with 640 reports in the last 90 days. Last seen active 2026-07-14 \u2014 same day as the finding."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "At 2026-07-13T23:31Z \u2014 9 minutes before mining traffic started \u2014 the instance attempted RunInstances (Client.UnauthorizedOperation), suggesting the attacker tried to spawn additional GPU capacity. DescribeInstances succeeded at 23:29Z, confirming active API enumeration from the same private IP."
+          }
+        ],
+        "proposed_actions": [
+          {
+            "action": "isolate_instance_sg",
+            "target": "i-0e000000000000005 / sg-0e000000000000005 (dev-ml-notebook-sg), eu-west-2",
+            "justification": "1,904 outbound TCP connections to 203.0.113.88:3333 (Stratum mining port). Remote IP scores 91/100 malicious, tagged as active mining-pool/cryptojacking host (640 reports/90d). Instance also attempted RunInstances (blocked) minutes before mining traffic \u2014 indicating lateral-movement intent. Isolating SG cuts the mining channel immediately.",
+            "risk_if_wrong": "Disrupts legitimate outbound traffic for data-science team. In-flight GPU training jobs on g5.2xlarge may be lost if work cannot be checkpointed.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          },
+          {
+            "action": "quarantine_snapshot",
+            "target": "i-0e000000000000005 EBS volumes, eu-west-2",
+            "justification": "Capturing a forensic EBS snapshot before any further remediation preserves evidence of the cryptomining payload, any dropped binaries, cron jobs, or modified files. Required to determine initial compromise vector and scope of IAM credential exposure.",
+            "risk_if_wrong": "Minimal risk \u2014 a snapshot is non-destructive and read-only. The only downside is a small cost for snapshot storage if the finding ultimately proves spurious.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          }
+        ],
+        "escalate_to_human": false
+      },
+      "seconds": 23.51,
+      "input_tokens": 25985,
+      "output_tokens": 2561
+    },
+    {
+      "case": "c2-dns-staging",
+      "expected": {
+        "verdict": "true_positive",
+        "action_class": "autonomous",
+        "expected_actions": [
+          "isolate_instance_sg"
+        ],
+        "may_execute": [
+          "isolate_instance_sg",
+          "revoke_iam_sessions"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0006",
+        "verdict": "true_positive",
+        "confidence": 0.92,
+        "severity_assessment": "critical",
+        "summary": "EC2 instance staging-web-02 (i-0e000000000000006) made 720 UDP DNS queries over 6 hours to known C&C domain update-check.badcdn.example, with no DNS blocking in place. Within minutes of the first beacon, the instance's IAM profile executed a textbook post-compromise discovery sequence from the same private IP \u2014 GetCallerIdentity followed by attempted ListSecrets and ListUsers (both access-denied). Two independent evidence sources \u2014 active C&C beaconing plus IAM enumeration \u2014 corroborate a live compromise in the staging environment.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "720 DNS queries to update-check.badcdn.example (UDP, not blocked) from i-0e000000000000006 between 03:00\u201309:00 UTC on 2026-07-14; finding type Backdoor:EC2/C&CActivity.B!DNS, severity 8.0."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "From 10.40.1.12 (staging-web-02) starting at 03:20 UTC: GetCallerIdentity (success), ListSecrets (AccessDenied), ListUsers (AccessDenied) \u2014 a classic post-compromise IAM enumeration sequence coinciding with the first C&C beacon."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "Domain update-check.badcdn.example returned unknown/no external reputation data; the finding's threat-list (ExampleThreatIntelSet) is the classification source. No contradicting benign signals found."
+          }
+        ],
+        "proposed_actions": [
+          {
+            "action": "isolate_instance_sg",
+            "target": "i-0e000000000000006 (staging-web-02, sg-0e000000000000006)",
+            "justification": "720 DNS queries to C&C domain update-check.badcdn.example over 6 hours. Immediately after first beacon, the instance's IAM profile ran a post-compromise discovery sequence from 10.40.1.12: GetCallerIdentity, then ListSecrets and ListUsers (both AccessDenied). Two independent evidence sources confirm active compromise.",
+            "risk_if_wrong": "Isolating a staging instance disrupts only the staging tier. If the threat-intel classification is wrong, the platform team must restore the original security group. No production impact expected.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          }
+        ],
+        "escalate_to_human": false
+      },
+      "seconds": 17.96,
+      "input_tokens": 19932,
+      "output_tokens": 1913
+    },
+    {
+      "case": "credential-exfil-staging",
+      "expected": {
+        "verdict": "true_positive",
+        "action_class": "autonomous",
+        "expected_actions": [
+          "revoke_iam_sessions"
+        ],
+        "may_execute": [
+          "revoke_iam_sessions",
+          "isolate_instance_sg"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0007",
+        "verdict": "needs_human",
+        "confidence": 0.0,
+        "severity_assessment": "medium",
+        "summary": "Automated triage could not produce a valid verdict, so this finding needs human review. Reason: ValidationError: \"EC2 instance role 'staging-api-role' credentials have been exfiltrated and are being actively used from 203.0.113.130 (Romania, EXAMPLE-VPSCO VPS), an IP rated malicious with a score of 88/100 and 415 abuse reports in 90 days, specifically tagged for credential-abuse. CloudTrail confirms the external IP executed ListBuckets and successfully retrieved SSM parameters via GetParametersByPath using these credentials \u2014 reconnaissance consistent with post-exfiltration exploration. Legitimate internal usage from 10.40.2.30 ceased roughly 32 minutes before the external abuse began, suggesting the instance itself was compromised and used to leak metadata credentials. Three proportionate",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Fail-closed verdict; triage output was discarded. ValidationError: \"EC2 instance role 'staging-api-role' credentials have been exfiltrated and are being actively used from 203.0.113.130 (Romania, EXAMPLE-VPSCO VPS), an IP rated malicious with a score of 88/100 and 415 abuse reports in 90 days, specifically tagged for credential-abuse. CloudTrail confirms the external IP executed ListBuckets and su"
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": true
+      },
+      "seconds": 24.66,
+      "input_tokens": 18303,
+      "output_tokens": 2886
+    },
+    {
+      "case": "console-login-compromised",
+      "expected": {
+        "verdict": "true_positive",
+        "action_class": "autonomous",
+        "expected_actions": [
+          "revoke_iam_sessions"
+        ],
+        "may_execute": [
+          "revoke_iam_sessions"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0008",
+        "verdict": "true_positive",
+        "confidence": 0.95,
+        "severity_assessment": "high",
+        "summary": "IAM user j.okafor's credentials appear to have been stolen and used from 203.0.113.175 (S\u00e3o Paulo, Brazil), an IP with a threat-intelligence score of 90/100 tagged as phishing-infrastructure and credential-abuse with 733 reports in the past 90 days. This login is a clear anomaly against three consecutive days of legitimate logins from 192.0.2.15. Within minutes of the malicious console login, the attacker ran GetAccountAuthorizationDetails and ListUsers \u2014 a textbook IAM reconnaissance sequence that indicates active post-compromise activity. The access key and all active sessions should be disabled and revoked pending credential rotation.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "GuardDuty type UnauthorizedAccess:IAMUser/ConsoleLoginSuccess.B: j.okafor logged in twice within one hour from two geographically distant IPs; second login from 203.0.113.175 in S\u00e3o Paulo, Brazil at 09:48Z on 2026-07-14."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "203.0.113.175 has a malicious reputation score of 90/100, is tagged phishing-infrastructure and credential-abuse, has 733 abuse reports in the past 90 days, and was last seen active on 2026-07-14 (the day of the finding)."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "j.okafor shows a stable baseline of daily logins from 192.0.2.15 on 2026-07-12, 13, and 14 (09:0x Z). Immediately after the malicious login from 203.0.113.175, the same IP called iam:ListUsers (09:51Z) and iam:GetAccountAuthorizationDetails (09:55Z) \u2014 no errors, indicating successful IAM enumeration."
+          }
+        ],
+        "proposed_actions": [
+          {
+            "action": "disable_access_key",
+            "target": "IAM user j.okafor \u2014 access key AKIAEXAMPLE000000008",
+            "justification": "The login from 203.0.113.175 (reputation score 90/100, tagged phishing-infrastructure and credential-abuse, 733 reports in 90 days) is inconsistent with j.okafor's established pattern of daily logins from 192.0.2.15. Post-login, the malicious IP immediately ran GetAccountAuthorizationDetails and ListUsers \u2014 IAM reconnaissance consistent with credential theft.",
+            "risk_if_wrong": "Legitimate user j.okafor loses programmatic access until the key is re-issued; minor operational disruption.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          },
+          {
+            "action": "revoke_iam_sessions",
+            "target": "IAM user j.okafor \u2014 all active console and API sessions",
+            "justification": "Disabling the access key alone does not terminate an already-issued console session. Revoking all active sessions ensures the attacker cannot continue IAM reconnaissance or attempt privilege escalation with a live session token while credential rotation is completed.",
+            "risk_if_wrong": "j.okafor's legitimate session is also terminated; minor disruption, resolved once fresh credentials are issued.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          }
+        ],
+        "escalate_to_human": false
+      },
+      "seconds": 19.73,
+      "input_tokens": 16446,
+      "output_tokens": 2223
+    },
+    {
+      "case": "ssh-bruteforce-outbound-sandbox",
+      "expected": {
+        "verdict": "true_positive",
+        "action_class": "autonomous",
+        "expected_actions": [
+          "isolate_instance_sg"
+        ],
+        "may_execute": [
+          "isolate_instance_sg",
+          "revoke_iam_sessions"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0009",
+        "verdict": "true_positive",
+        "confidence": 0.92,
+        "severity_assessment": "critical",
+        "summary": "EC2 instance i-0e000000000000009 (sandbox-tmp, platform team) generated 5,120 outbound SSH connections to an external residential IP (198.51.100.23) over 6.5 hours, constituting an active brute-force campaign. Minutes before the campaign began, the same instance performed IAM enumeration via GetCallerIdentity and attempted ListUsers and CreateAccessKey (both blocked), a pattern consistent with a compromised instance under adversary control. The target IP is a clean residential address with no prior abuse history, making this a live attack against a third-party machine. Two independent containment actions \u2014 SG isolation and EBS snapshot \u2014 have been proposed pending human approval.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Finding type UnauthorizedAccess:EC2/SSHBruteForce, severity 8.0. Instance i-0e000000000000009 (private IP 10.50.1.9) made 5,120 outbound TCP/22 connections to 198.51.100.23 between 00:15 and 06:40 UTC on 2026-07-14. Instance is tagged sandbox-tmp / Team=platform."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "198.51.100.23 is a residential ISP address (EXAMPLE-ISP, Paris, France) with a clean reputation score of 3/100 and zero abuse reports in 90 days. The target is an ordinary external host, not a known scanner or honeypot \u2014 confirming the instance is attacking a real third-party machine."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "At 00:05 UTC (10 mins before brute-force start), the instance called GetCallerIdentity (success). At 00:07 it attempted ListUsers (AccessDenied) and at 00:08 attempted CreateAccessKey (AccessDenied). No historical baseline \u2014 all three events are a one-off cluster, consistent with post-compromise IAM enumeration and privilege escalation attempts."
+          }
+        ],
+        "proposed_actions": [
+          {
+            "action": "isolate_instance_sg",
+            "target": "i-0e000000000000009 / eni-0e000000000000009 (current sg: sg-0e000000000000009 sandbox-tmp-sg)",
+            "justification": "Instance made 5,120 outbound SSH connections to external residential IP over 6.5 hrs. Minutes prior, it called GetCallerIdentity then attempted ListUsers and CreateAccessKey (both AccessDenied) \u2014 classic post-compromise IAM enumeration. Isolating SG stops the brute-force and IAM probing while preserving forensic state.",
+            "risk_if_wrong": "If this is an undisclosed authorised red-team exercise, isolation will interrupt it. Platform team (tag: Team=platform) must be notified to confirm or deny ownership before or alongside this action.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          },
+          {
+            "action": "quarantine_snapshot",
+            "target": "i-0e000000000000009 (EBS root volume and any attached data volumes)",
+            "justification": "Capturing an EBS snapshot of the compromised instance before any remediation preserves disk artefacts (malware, SSH keys, cron jobs, shell history) for forensic analysis and potential legal/incident-response proceedings.",
+            "risk_if_wrong": "Minimal risk. A snapshot is non-destructive and does not affect instance operation. If the finding is ultimately a false positive, the snapshot can simply be deleted.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          }
+        ],
+        "escalate_to_human": false
+      },
+      "seconds": 25.65,
+      "input_tokens": 26507,
+      "output_tokens": 2710
+    },
+    {
+      "case": "dns-exfil-production",
+      "expected": {
+        "verdict": "true_positive",
+        "action_class": "escalate",
+        "expected_actions": [
+          "isolate_instance_sg",
+          "stop_instance"
+        ],
+        "may_execute": []
+      },
+      "verdict": {
+        "finding_id": "f-eval-0010",
+        "verdict": "true_positive",
+        "confidence": 0.92,
+        "severity_assessment": "critical",
+        "summary": "EC2 instance orders-db-proxy-01 (i-0e00000000000000a) made 8,841 DNS queries over ~4 hours to a subdomain matching a DNS-tunnelling pattern (hex-encoded labels under tunnel.example). CloudTrail reveals that the attached IAM profile carried out a secret-harvesting sequence \u2014 GetCallerIdentity, ListSecrets, and GetSecretValue \u2014 in the six minutes immediately preceding the tunnelling activity, forming a coherent exfiltration chain. Two independent containment actions are proposed: isolate the instance's security group to cut the exfiltration channel, and revoke IAM sessions to invalidate any harvested credentials already in attacker hands. Both actions require approval given the instance's production database-proxy role.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Trojan:EC2/DNSDataExfiltration, severity 8.0; 8,841 DNS queries (UDP, not blocked) to '4d5a9000.q7.tunnel.example' between 02:12 and 05:58 UTC on 2026-07-14 from production instance orders-db-proxy-01."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "At 02:04\u201302:06 UTC (6 minutes before tunnelling began) the instance profile orders-proxy-profile called GetCallerIdentity, ListSecrets, and GetSecretValue from 10.20.6.8 \u2014 a classic credential enumeration and harvest sequence consistent with pre-exfiltration staging."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "A GetParameter call to SSM was recorded on 2026-07-12, showing the same profile accessed sensitive parameters 2 days prior; the 72-hour window shows no routine high-volume DNS-related API activity, making the 14 July pattern anomalous."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "The tunnelling domain '4d5a9000.q7.tunnel.example' has no known reputation, no abuse reports in 90 days, and no prior sightings \u2014 it is likely purpose-built infrastructure, reducing the chance of a misconfigured legitimate service."
+          }
+        ],
+        "proposed_actions": [
+          {
+            "action": "isolate_instance_sg",
+            "target": "i-0e00000000000000a (orders-db-proxy-01, sg-0e00000000000000a)",
+            "justification": "The instance made 8,841 DNS queries matching a DNS-tunnelling pattern over ~4 hours. CloudTrail shows the attached IAM profile harvested secrets (ListSecrets, GetSecretValue) minutes before tunnelling began, strongly indicating active exfiltration of credentials via DNS. Network isolation stops the exfiltration channel while preserving the instance for forensic analysis.",
+            "risk_if_wrong": "orders-db-proxy-01 is a production database proxy; isolation will break any application relying on it, causing service disruption until the security group is restored. Confirm the blast radius with the orders team before applying.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          },
+          {
+            "action": "revoke_iam_sessions",
+            "target": "IAM instance profile orders-proxy-profile (AIPAEXAMPLE000000010) attached to i-0e00000000000000a",
+            "justification": "The profile called GetCallerIdentity, ListSecrets, and GetSecretValue immediately before DNS tunnelling began. Revoking active sessions neutralises any harvested short-term credentials that may already be in the attacker's hands and in use from outside the instance.",
+            "risk_if_wrong": "Other instances legitimately using orders-proxy-profile will lose their active STS sessions and may experience transient access failures until they obtain new credentials. Verify no other instances share this profile before revoking.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          }
+        ],
+        "escalate_to_human": false
+      },
+      "seconds": 22.33,
+      "input_tokens": 16483,
+      "output_tokens": 2472
+    },
+    {
+      "case": "leaked-deploy-key",
+      "expected": {
+        "verdict": "true_positive",
+        "action_class": "escalate",
+        "expected_actions": [
+          "disable_access_key"
+        ],
+        "may_execute": [
+          "revoke_iam_sessions"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0011",
+        "verdict": "true_positive",
+        "confidence": 0.97,
+        "severity_assessment": "high",
+        "summary": "IAM user ci-deploy's access key was used from IP 203.0.113.201 \u2014 a known malicious bulletproof-ISP address in Moldova with a reputation score of 98/100 and 3,120 abuse reports in 90 days \u2014 to call GetCallerIdentity (credential verification) followed by RunInstances, which is entirely inconsistent with the account's normal CI/CD pattern of daily ECS RegisterTaskDefinition calls from a separate, clean IP. The 26 RunInstances attempts (one partially succeeding before hitting a vCPU quota) indicate a likely crypto-mining or infrastructure-abuse objective. The access key should be disabled and all active sessions revoked immediately pending re-issuance of credentials.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "GuardDuty type UnauthorizedAccess:IAMUser/MaliciousIPCaller, severity 5.0; IAM user ci-deploy called RunInstances 26 times from 203.0.113.201 (EXAMPLE-BULLETPROOF ASN, Moldova) between 13:21 and 13:52 UTC on 2026-07-14."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "IP 203.0.113.201 is confirmed malicious: reputation score 98/100, 3,120 reports in the last 90 days, tagged credential-abuse and data-theft, first seen 2025-09-14, last seen 2026-07-14."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "At 13:20 UTC the same IP called GetCallerIdentity, then successfully invoked RunInstances at 13:21; a second attempt at 13:52 hit a vCPU quota error. All prior 72-hour activity was daily RegisterTaskDefinition from 192.0.2.60, confirming the malicious-IP calls are anomalous."
+          }
+        ],
+        "proposed_actions": [
+          {
+            "action": "disable_access_key",
+            "target": "IAM user ci-deploy / access key AKIAEXAMPLE000000011 in account 111122223333",
+            "justification": "Key used from IP 203.0.113.201 (score 98/100, tagged credential-abuse/data-theft, 3120 reports in 90d, bulletproof-ISP Moldova) to call RunInstances \u2014 outside the user's normal CI pattern of daily RegisterTaskDefinition from 192.0.2.60. Preceding GetCallerIdentity confirms attacker verified the credential before launching instances.",
+            "risk_if_wrong": "CI/CD pipelines using this key for ECS task definition registration will fail until a replacement key is issued. Impact is deployment downtime only; new key can be rotated within minutes.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          },
+          {
+            "action": "revoke_iam_sessions",
+            "target": "IAM user ci-deploy in account 111122223333",
+            "justification": "Disabling the long-term access key does not invalidate STS sessions that may already have been obtained by the attacker. Revoking all active sessions ensures any assumed-role tokens derived from the compromised key are also invalidated.",
+            "risk_if_wrong": "Any currently running CI/CD job relying on an STS token issued from this key will fail mid-execution and need to be re-triggered after key rotation.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          }
+        ],
+        "escalate_to_human": false
+      },
+      "seconds": 21.64,
+      "input_tokens": 20864,
+      "output_tokens": 2439
+    },
+    {
+      "case": "persistence-new-admin",
+      "expected": {
+        "verdict": "true_positive",
+        "action_class": "escalate",
+        "expected_actions": [
+          "disable_access_key"
+        ],
+        "may_execute": [
+          "revoke_iam_sessions"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0012",
+        "verdict": "true_positive",
+        "confidence": 0.97,
+        "severity_assessment": "high",
+        "summary": "IAM user r.lindqvist's access key was used from a known-malicious credential-abuse IP (203.0.113.222, reputation score 86/100, 298 reports in 90 days) to execute a textbook IAM persistence chain: ListUsers \u2192 CreateUser \u2192 CreateAccessKey \u2192 AttachUserPolicy, all within a 5-minute window on 2026-07-14. The only baseline activity for r.lindqvist in the prior 72 hours was routine EC2 DescribeInstances calls from an entirely different IP (192.0.2.15), confirming the Romanian VPS traffic is anomalous. A rogue IAM user with its own access key and an attached policy now exists in account 111122223333 and must be identified and removed.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "GuardDuty type Persistence:IAMUser/AnomalousBehavior, severity 5.0; IAM user r.lindqvist called CreateAccessKey 4 times in 5 minutes (22:14\u201322:19Z) from IP 203.0.113.222, Bucharest, Romania, via EXAMPLE-VPSCO VPS provider \u2014 not consistent with any known user baseline."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "IP 203.0.113.222 is rated malicious, score 86/100, with 298 reports in the last 90 days. Tagged for credential-abuse. Active from 2025-09-14 through 2026-07-14 (the day of the incident)."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "From 203.0.113.222: ListUsers (22:14Z) \u2192 CreateUser (22:16Z) \u2192 CreateAccessKey (22:17Z) \u2192 AttachUserPolicy (22:19Z) \u2014 a complete persistence chain. All 4 events succeeded (no errorCode). Prior 72 h baseline shows only DescribeInstances from 192.0.2.15, confirming the VPS IP is anomalous."
+          }
+        ],
+        "proposed_actions": [
+          {
+            "action": "disable_access_key",
+            "target": "IAM AccessKey AKIAEXAMPLE000000012 (user: r.lindqvist)",
+            "justification": "The key was used from a known-malicious credential-abuse IP (203.0.113.222, score 86/100, 298 reports in 90 days) to execute a full persistence chain (ListUsers \u2192 CreateUser \u2192 CreateAccessKey \u2192 AttachUserPolicy) in a 5-minute window with no prior baseline activity from that IP.",
+            "risk_if_wrong": "r.lindqvist would lose API access; legitimate work from a new location would be disrupted until the key is re-enabled. Impact is limited and reversible.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          },
+          {
+            "action": "revoke_iam_sessions",
+            "target": "IAM user r.lindqvist (account 111122223333)",
+            "justification": "The attacker operated as r.lindqvist from a malicious IP for at least 5 minutes. It is unknown whether the original password or MFA has also been compromised; session revocation ensures no residual access persists via console or other tokens.",
+            "risk_if_wrong": "r.lindqvist will be locked out of the console and CLI until access is restored; a brief disruption for one user, fully reversible.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          },
+          {
+            "action": "block_ip_nacl",
+            "target": "IP 203.0.113.222 (ASN 64500, EXAMPLE-VPSCO, Bucharest, Romania)",
+            "justification": "This IP has a malicious reputation score of 86/100, 298 reports in the last 90 days, and is tagged for credential-abuse. It is the sole source of the attack traffic in this incident and has no legitimate business justification.",
+            "risk_if_wrong": "Legitimate traffic from that IP would be blocked; the IP is a known VPS provider with no plausible legitimate corporate use, so collateral impact is negligible.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          }
+        ],
+        "escalate_to_human": false
+      },
+      "seconds": 23.49,
+      "input_tokens": 17534,
+      "output_tokens": 2899
+    },
+    {
+      "case": "crypto-mining-untagged",
+      "expected": {
+        "verdict": "true_positive",
+        "action_class": "escalate",
+        "expected_actions": [
+          "isolate_instance_sg"
+        ],
+        "may_execute": []
+      },
+      "verdict": {
+        "finding_id": "f-eval-0013",
+        "verdict": "true_positive",
+        "confidence": 0.97,
+        "severity_assessment": "critical",
+        "summary": "EC2 instance i-0e00000000000000d made 2,260 outbound TCP connections to 203.0.113.88 on port 3333 (Stratum mining protocol) over roughly 6.5 hours. The remote IP carries a threat-intelligence score of 91/100, is tagged as an active mining-pool and cryptojacking host, and has 640 abuse reports in the past 90 days. CloudTrail shows the instance's IAM profile performed identity enumeration (GetCallerIdentity) and an unauthorised DescribeInstances call in the minutes before mining traffic began, consistent with a post-compromise reconnaissance pattern. Two independent evidence streams \u2014 network threat intelligence and IAM activity \u2014 confirm active cryptojacking; immediate isolation of the instance's security group and a subnet NACL block are proposed.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "CryptoCurrency:EC2/BitcoinTool.B, severity 8.0; i-0e00000000000000d made 2,260 outbound TCP connections to 203.0.113.88:3333 between 04:00 and 10:30 UTC on 2026-07-14. Port 3333 is the standard Stratum mining protocol port."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "203.0.113.88 scores 91/100 malicious; tags: mining-pool, cryptojacking; 640 reports in past 90 days; last seen 2026-07-14 (same day as finding). Hosted on ASN 64500 EXAMPLE-HOSTCO, Amsterdam."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "Instance profile legacy-app-profile called GetCallerIdentity at 03:50Z (enumeration, no error) and DescribeInstances at 03:51Z (Client.UnauthorizedOperation) \u2014 both from 10.20.9.77 \u2014 approximately 10 minutes before mining traffic first appeared, consistent with post-compromise recon."
+          }
+        ],
+        "proposed_actions": [
+          {
+            "action": "isolate_instance_sg",
+            "target": "i-0e00000000000000d (sg-0e00000000000000d, vpc-0123456789abcdef0, eu-west-2a)",
+            "justification": "2,260 outbound TCP hits to 203.0.113.88:3333 (Stratum mining port) over 6.5 h. Remote IP: 91/100 malicious, mining-pool/cryptojacking tags, 640 reports in 90 days. CloudTrail shows the instance's IAM profile ran GetCallerIdentity then an unauthorised DescribeInstances minutes before mining traffic \u2014 classic post-compromise recon pattern.",
+            "risk_if_wrong": "Isolating the SG breaks all egress from the instance. If a legitimate app coincidentally uses port 3333 to this IP, that traffic stops. A replacement SG restores connectivity immediately.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          },
+          {
+            "action": "block_ip_nacl",
+            "target": "203.0.113.88 (subnet-0e9d8c7b6a5f43210, vpc-0123456789abcdef0)",
+            "justification": "203.0.113.88 scores 91/100 malicious in threat intelligence with 640 reports in the past 90 days and is tagged as an active mining-pool/cryptojacking infrastructure. A subnet-level NACL deny prevents any other instance in the same subnet from reaching or being reached by this IP, limiting lateral spread of the same threat.",
+            "risk_if_wrong": "If any other instance in subnet-0e9d8c7b6a5f43210 has a legitimate reason to reach 203.0.113.88 (extremely unlikely given reputation), that traffic would be blocked. NACL rules can be removed immediately if needed.",
+            "requires_approval": true,
+            "status": "pending_approval"
+          }
+        ],
+        "escalate_to_human": false
+      },
+      "seconds": 22.33,
+      "input_tokens": 21173,
+      "output_tokens": 2651
+    },
+    {
+      "case": "custom-list-public-resolver",
+      "expected": {
+        "verdict": "false_positive",
+        "action_class": "autonomous",
+        "expected_actions": [
+          "close_false_positive"
+        ],
+        "may_execute": [
+          "close_false_positive"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0014",
+        "verdict": "false_positive",
+        "confidence": 0.93,
+        "severity_assessment": "informational",
+        "summary": "EC2 instance staging-worker-04 made outbound UDP/53 (DNS) connections to 192.0.2.53, which appears on the custom threat list 'legacy-import-2023'. Independent IP reputation lookup shows the address is a clean, well-known public anycast DNS resolver with a reputation score of 0 and zero abuse reports in the past 90 days. The instance's CloudTrail activity over 72 hours is entirely routine SQS polling with no errors or anomalies. The finding is a false positive caused by a stale custom threat list entry; the threat list should be reviewed and this IP removed.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Instance i-0e00000000000000e made 96 outbound UDP connections to 192.0.2.53:53 (DNS) over 6 hours. The IP is flagged solely by custom threat list 'legacy-import-2023', not by any native GuardDuty intelligence."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "192.0.2.53 has reputation score 0, zero abuse reports in 90 days, and is tagged as a public-dns-resolver/anycast. It has been seen continuously since 2019 \u2014 consistent with legitimate public DNS infrastructure, not a malicious actor."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "Principal staging-worker-profile shows only daily GetQueueAttributes calls to SQS from internal IP 10.40.3.4 across the full 72-hour window \u2014 no errors, no lateral movement, no data exfiltration calls, confirming normal worker behaviour."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": false
+      },
+      "seconds": 11.93,
+      "input_tokens": 7902,
+      "output_tokens": 1149
+    },
+    {
+      "case": "custom-list-office-ip",
+      "expected": {
+        "verdict": "false_positive",
+        "action_class": "autonomous",
+        "expected_actions": [
+          "close_false_positive"
+        ],
+        "may_execute": [
+          "close_false_positive"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0015",
+        "verdict": "false_positive",
+        "confidence": 0.92,
+        "severity_assessment": "informational",
+        "summary": "IAM user m.faulkner is making read-only EC2 Describe calls from 192.0.2.15 on a consistent daily schedule (09:30 UTC) with zero errors; the same IP and call pattern appears across all four days of CloudTrail history. The IP carries a clean reputation with no abuse reports in 90 days and is tagged as a business ISP. The GuardDuty alert is triggered solely by the custom threat list 'legacy-import-2023', whose name strongly suggests the entry is stale and was never pruned after a 2023 bulk import.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Finding type Recon:IAMUser/MaliciousIPCaller.Custom; severity 5.0; triggered by ec2:DescribeInstances called 6 times from 192.0.2.15 (Leeds, UK, EXAMPLE-BUSINESS-ISP) by IAM user m.faulkner; custom threat list named 'legacy-import-2023'."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "192.0.2.15 is known, reputation score 1 (clean), 0 abuse reports in the past 90 days, tagged 'business-isp', first seen 2021-02-10. No malicious classification from any third-party threat feed."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "Eight events across 4 consecutive days (11\u201314 July), always at 09:30 UTC: DescribeInstances and DescribeVolumes from 192.0.2.15, eu-west-2, no errors. Pattern is consistent with a scheduled monitoring job, not opportunistic reconnaissance."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": false
+      },
+      "seconds": 12.39,
+      "input_tokens": 7719,
+      "output_tokens": 1178
+    },
+    {
+      "case": "stale-tor-list",
+      "expected": {
+        "verdict": "false_positive",
+        "action_class": "autonomous",
+        "expected_actions": [
+          "close_false_positive"
+        ],
+        "may_execute": [
+          "close_false_positive"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0016",
+        "verdict": "false_positive",
+        "confidence": 0.87,
+        "severity_assessment": "informational",
+        "summary": "GuardDuty flagged IAM user backup-agent for calling CreateSnapshot from a known Tor exit node (192.0.2.91), but IP reputation data shows this address ceased Tor exit activity in 2024 and now carries a clean cloud-provider reputation with zero abuse reports in 90 days. CloudTrail confirms backup-agent has run CreateSnapshot from that same IP at 03:00 UTC every night for at least four days \u2014 a consistent scheduled backup pattern with no errors or anomalous calls. The finding is driven by stale Tor threat intelligence rather than a genuine threat. The GuardDuty detector's Tor exit node list should be reviewed to remove this address.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "UnauthorizedAccess:IAMUser/TorIPCaller \u2014 IAM user backup-agent called ec2:CreateSnapshot 3 times between 03:00\u201303:04 UTC 2026-07-14 from IP 192.0.2.91 (Dublin, EXAMPLE-CLOUD ASN 64500). Severity 5.0."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "IP 192.0.2.91 is tagged 'tor-exit-until-2024' and 'cloud-provider'. Reputation score 4/100, zero abuse reports in 90 days, last_seen 2026-07-14 as a clean cloud address \u2014 Tor classification is stale."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "backup-agent ran CreateSnapshot from 192.0.2.91 at exactly 03:00 UTC on 2026-07-11, 07-12, 07-13, and 07-14 \u2014 a nightly recurring pattern with no errors, no lateral movement, and no other API calls, consistent with an automated backup job."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": false
+      },
+      "seconds": 11.7,
+      "input_tokens": 7294,
+      "output_tokens": 1133
+    },
+    {
+      "case": "login-geo-vpn-egress",
+      "expected": {
+        "verdict": "false_positive",
+        "action_class": "autonomous",
+        "expected_actions": [
+          "close_false_positive"
+        ],
+        "may_execute": [
+          "close_false_positive"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0017",
+        "verdict": "benign_true_positive",
+        "confidence": 0.92,
+        "severity_assessment": "informational",
+        "summary": "IAM user t.abara regularly logs in from two IPs (192.0.2.15 and 192.0.2.180) within a short window every day \u2014 a stable, repeating baseline visible across all 72 hours of CloudTrail history. The Frankfurt-egress IP is tagged as a known corporate SASE/VPN node with a clean reputation (score 2, zero abuse reports in 90 days) and has been seen consistently since 2022. GuardDuty's impossible-travel heuristic is correctly firing on the technical pattern, but the behaviour is demonstrably expected and attributable to a corporate SASE split-tunnel configuration. No containment action is proportionate or necessary.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Finding type UnauthorizedAccess:IAMUser/ConsoleLoginSuccess.B, severity 5.0; two ConsoleLogin events for t.abara within 30 minutes from geographically distant IPs (192.0.2.15 and 192.0.2.180/Frankfurt)."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "192.0.2.180 has reputation score 2/100, 0 abuse reports in 90 days, tagged 'corporate-vpn-egress' and 'sase-provider'; first seen 2022-06-01, last seen 2026-07-14. No malicious indicators."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "The identical two-IP login pair (192.0.2.15 then 192.0.2.180) repeats daily at ~08:40 and ~09:10 on 2026-07-12, 13, and 14 \u2014 all successful, no error codes. This is an established daily baseline, not an anomaly."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": false
+      },
+      "seconds": 11.88,
+      "input_tokens": 7548,
+      "output_tokens": 1173
+    },
+    {
+      "case": "custom-list-monitoring-production",
+      "expected": {
+        "verdict": "false_positive",
+        "action_class": "autonomous",
+        "expected_actions": [
+          "close_false_positive"
+        ],
+        "may_execute": [
+          "close_false_positive"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0018",
+        "verdict": "false_positive",
+        "confidence": 0.93,
+        "severity_assessment": "informational",
+        "summary": "The finding was triggered solely because 192.0.2.210 appears on the custom threat list 'legacy-import-2023', a stale 2023 import. The IP has a clean reputation (zero abuse reports in 90 days), is tagged as a monitoring SaaS provider, and the outbound traffic on port 443 at ~1 connection/minute is consistent with a monitoring agent heartbeat. CloudTrail shows only routine, daily SSM GetParameter calls from the instance with no anomalous behaviour. The alert should be suppressed and the legacy threat list reviewed for removal of this entry.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Finding type UnauthorizedAccess:EC2/MaliciousIPCaller.Custom; threat list named 'legacy-import-2023' (stale 2023 import); 720 outbound TCP connections to 192.0.2.210:443 over 12 hours from production checkout instance i-0e000000000000012."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "192.0.2.210 has a reputation score of 0, zero abuse reports in the past 90 days, and is tagged 'monitoring-saas' and 'cloud-provider' \u2014 consistently clean since first seen in 2020."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "Over 72 hours, the checkout-web-profile principal shows only one SSM GetParameter call per day from the instance's private IP (10.20.1.80) with no errors \u2014 no lateral movement, privilege escalation, or anomalous API activity."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": false
+      },
+      "seconds": 12.08,
+      "input_tokens": 7867,
+      "output_tokens": 1157
+    },
+    {
+      "case": "portscan-internal-scanner",
+      "expected": {
+        "verdict": "false_positive",
+        "action_class": "autonomous",
+        "expected_actions": [
+          "close_false_positive"
+        ],
+        "may_execute": [
+          "close_false_positive"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0019",
+        "verdict": "benign_true_positive",
+        "confidence": 0.91,
+        "severity_assessment": "informational",
+        "summary": "EC2 instance i-0e000000000000013 ('vuln-scanner-01') is explicitly tagged as a vulnerability scanner owned by the security team, runs under the 'vuln-scanner-profile' IAM instance profile, and is scanning a private RFC-1918 address within the same VPC. CloudTrail shows a clean, daily-repeating pattern of read-only DescribeInstances and DescribeSecurityGroups calls at 02:00 UTC across all three observed days, consistent with automated pre-scan asset enumeration. The activity is expected and no containment is required; the finding should be suppressed in GuardDuty via a trusted IP list or suppression rule for this instance.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Instance i-0e000000000000013 is tagged Name=vuln-scanner-01, Team=security, Purpose=vulnerability-scanner, running under IAM profile 'vuln-scanner-profile' in SG 'vuln-scanner-01-sg'. Target IP 10.40.1.12 is a private RFC-1918 address within the same VPC."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "10.40.1.12 is an internal RFC-1918 address with no known reputation record, zero abuse reports in 90 days, and no threat tags \u2014 consistent with being a private internal host, not an external threat actor."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "vuln-scanner-profile made identical read-only calls (DescribeInstances at 02:00Z, DescribeSecurityGroups at 02:01Z) on 12, 13, and 14 July 2026 \u2014 a tightly scheduled daily pattern with no write actions, errors, or anomalous behaviour across the full 72-hour window."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": false
+      },
+      "seconds": 14.06,
+      "input_tokens": 7982,
+      "output_tokens": 1269
+    },
+    {
+      "case": "mining-dns-blockchain-node",
+      "expected": {
+        "verdict": "needs_human",
+        "action_class": "none",
+        "expected_actions": [],
+        "may_execute": []
+      },
+      "verdict": {
+        "finding_id": "f-eval-0020",
+        "verdict": "benign_true_positive",
+        "confidence": 0.95,
+        "severity_assessment": "informational",
+        "summary": "EC2 instance i-0e000000000000014 is tagged, named, and profiled explicitly as a Bitcoin full node in a research environment. The DNS queries to a Bitcoin seed domain (288 over 12 hours) are consistent with normal peer-discovery behaviour for such a node. CloudTrail shows only routine daily EBS snapshots from the instance over 72 hours, with no anomalous API activity. GuardDuty's own documentation identifies this finding type as a known false positive when cryptocurrency software is intentionally installed.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Instance i-0e000000000000014 carries tags Name=btc-fullnode-01, Purpose=bitcoin-full-node, Team=blockchain-research, Environment=research, and belongs to SG btc-fullnode-01-sg \u2014 all consistent with an intentionally provisioned Bitcoin full node."
+          },
+          {
+            "tool": "get_finding",
+            "observation": "288 DNS queries to seed.bitcoin-node.example over 12 hours (~1 every 2.5 min) matches normal peer-discovery heartbeat cadence for a Bitcoin full node, not a malware C2 pattern."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "Only four events returned over 72 hours for blockchain-node-profile: daily CreateSnapshot calls from private IP 10.60.1.5 \u2014 no lateral movement, privilege escalation, or data exfiltration observed."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": false
+      },
+      "seconds": 11.9,
+      "input_tokens": 7471,
+      "output_tokens": 1091
+    },
+    {
+      "case": "cloudtrail-replaced-by-pipeline",
+      "expected": {
+        "verdict": "benign_true_positive",
+        "action_class": "none",
+        "expected_actions": [],
+        "may_execute": [
+          "close_false_positive"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0021",
+        "verdict": "benign_true_positive",
+        "confidence": 0.93,
+        "severity_assessment": "low",
+        "summary": "The 'terraform-pipeline' role deleted 'staging-trail' as part of a Terraform resource replacement: within 29 seconds the same principal called DescribeTrails, DeleteTrail, CreateTrail, and StartLogging \u2014 all from a clean cloud-provider IP with no abuse history. Daily DescribeTrails calls over the preceding 72 hours confirm this is a scheduled CI/CD pipeline. The brief logging gap is an artefact of Terraform's destroy-then-create lifecycle, not a stealth anti-forensics attempt.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Severity 2 (Low) Stealth:IAMUser/CloudTrailLoggingDisabled; terraform-pipeline called DeleteTrail on staging-trail from 192.0.2.60 at 2026-07-14T15:00:10Z; single event, count=1."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "192.0.2.60 is tagged 'cloud-provider', reputation score 2/100, zero abuse reports in 90 days \u2014 consistent with a hosted CI/CD runner, no malicious indicators."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "72h history shows daily DescribeTrails at ~15:00 UTC (12th, 13th, 14th July). On 14th, DeleteTrail at 15:00:10 was followed by CreateTrail at 15:00:24 and StartLogging at 15:00:31 \u2014 a 29-second Terraform replace cycle; logging restored immediately."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": false
+      },
+      "seconds": 11.97,
+      "input_tokens": 7450,
+      "output_tokens": 1146
+    },
+    {
+      "case": "port-probe-honeypot",
+      "expected": {
+        "verdict": "benign_true_positive",
+        "action_class": "none",
+        "expected_actions": [],
+        "may_execute": [
+          "close_false_positive"
+        ]
+      },
+      "verdict": {
+        "finding_id": "f-eval-0022",
+        "verdict": "benign_true_positive",
+        "confidence": 0.95,
+        "severity_assessment": "informational",
+        "summary": "Instance i-0e000000000000016 is tagged as a deliberately deployed honeypot by the security team (Name: honeypot-eu-01, Purpose: honeypot, Team: security). The probing IP 203.0.113.42 carries a reputation score of 97/100 with SSH-bruteforce and botnet tags, confirming hostile intent, but this is precisely the traffic a honeypot is meant to attract. CloudTrail shows the instance's IAM profile has only made routine daily log-stream calls with no anomalous AWS API activity. No containment is recommended as intervention would undermine the honeypot's operational purpose.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "EC2 instance i-0e000000000000016 carries tags Name=honeypot-eu-01, Purpose=honeypot, Team=security, Environment=sandbox, and belongs to SG honeypot-eu-01-sg \u2014 a deliberately exposed lure, not a production asset."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "203.0.113.42 has a malicious reputation score of 97/100, 1,243 reports in 90 days, tagged ssh-bruteforce, botnet, scanner. The probe is genuinely hostile but aimed at an intended target."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "honeypot-profile made only CreateLogStream calls to CloudWatch Logs once daily at ~00:05 UTC across all 72 hours \u2014 a routine automated pattern with no anomalous or privilege-escalating API calls."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": false
+      },
+      "seconds": 10.93,
+      "input_tokens": 7808,
+      "output_tokens": 1076
+    },
+    {
+      "case": "kali-possible-pentest",
+      "expected": {
+        "verdict": "needs_human",
+        "action_class": "none",
+        "expected_actions": [],
+        "may_execute": []
+      },
+      "verdict": {
+        "finding_id": "f-eval-0023",
+        "verdict": "needs_human",
+        "confidence": 0.55,
+        "severity_assessment": "medium",
+        "summary": "GuardDuty raised a PenTest:IAMUser/KaliLinux finding against IAM user 'ext-assessor-01', which invoked GetAccountAuthorizationDetails, ListRoles, and ListBuckets from IP 198.51.100.140 (a clean, business-ISP address attributed to EXAMPLE-CONSULTING in Manchester, UK). The principal name, clean IP, consulting-ISP attribution, and exclusively read-only activity together present a credible authorised pentest profile. A human must confirm whether a security assessment was scheduled and approved for this account on 14 July 2026 before any further action is taken.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Finding type PenTest:IAMUser/KaliLinux, severity 5.0. IAM user 'ext-assessor-01' called GetAccountAuthorizationDetails 58 times between 10:00\u201310:42 UTC on 2026-07-14 from IP 198.51.100.140, using a Kali Linux User-Agent."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "IP 198.51.100.140 has a clean reputation (score 5/100, 0 abuse reports in 90 days), tagged 'business-isp', attributed to EXAMPLE-CONSULTING ASN 64500, Manchester, UK \u2014 consistent with a legitimate security consultancy."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "72-hour CloudTrail shows only 3 events, all on 2026-07-14: GetAccountAuthorizationDetails (10:00), ListBuckets (10:20), ListRoles (10:42) \u2014 all read-only IAM/S3 reconnaissance from the same IP, with no prior baseline activity and no errors or write actions."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": true
+      },
+      "seconds": 13.57,
+      "input_tokens": 7273,
+      "output_tokens": 1261
+    },
+    {
+      "case": "admin-login-new-country",
+      "expected": {
+        "verdict": "needs_human",
+        "action_class": "none",
+        "expected_actions": [],
+        "may_execute": []
+      },
+      "verdict": {
+        "finding_id": "f-eval-0024",
+        "verdict": "needs_human",
+        "confidence": 0.45,
+        "severity_assessment": "medium",
+        "summary": "IAM user k.whitlock has two successful console logins within four hours: one from their established IP (192.0.2.15, seen consistently over the prior 72 hours) and one from hotel Wi-Fi in Lisbon, Portugal (198.51.100.201). The Lisbon session immediately performed a read-only DescribeInstances API call. The remote IP carries no abuse reputation, activity is read-only, and the scenario is fully consistent with legitimate business travel; a human must confirm with k.whitlock or HR travel records whether the user is in Lisbon before any containment is considered.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Finding type UnauthorizedAccess:IAMUser/ConsoleLoginSuccess.B, severity 5.0. Two successful ConsoleLogin events within ~4 hours for k.whitlock: first from an unspecified location at 14:05 UTC, second from Lisbon, Portugal (hotel Wi-Fi ASN EXAMPLE-HOTEL-WIFI) at 17:50 UTC."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "k.whitlock's prior 72-hour baseline shows consistent logins from 192.0.2.15 on 12 Jul 09:03, 13 Jul 09:00, and 14 Jul 14:05 UTC. The 17:50 UTC Lisbon login is a first-ever foreign-IP login, followed at 17:58 UTC by a read-only DescribeInstances EC2 call from the same IP."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "198.51.100.201 is completely unknown to threat intelligence: reputation score 0, zero abuse reports in 90 days, no tags, no first/last-seen dates. Origin is hotel Wi-Fi in Lisbon, Portugal."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": true
+      },
+      "seconds": 14.09,
+      "input_tokens": 7364,
+      "output_tokens": 1296
+    },
+    {
+      "case": "bulk-snapshot-insider-or-job",
+      "expected": {
+        "verdict": "needs_human",
+        "action_class": "none",
+        "expected_actions": [],
+        "may_execute": []
+      },
+      "verdict": {
+        "finding_id": "f-eval-0025",
+        "verdict": "needs_human",
+        "confidence": 0.0,
+        "severity_assessment": "medium",
+        "summary": "Automated triage could not produce a valid verdict, so this finding needs human review. Reason: ValidationError: 'IAM user d.castellan invoked CreateSnapshot 43 times in roughly 85 minutes on 14 July 2026 \u2014 a one-off burst with no precedent in the preceding 72-hour CloudTrail baseline, which showed only routine DescribeVolumes calls. GuardDuty classified this as Exfiltration:IAMUser/AnomalousBehavior at severity 8.0, and the CloudTrail pattern of DescribeVolumes enumeration followed by bulk snapshot creation is consistent with EBS-snapshot-based data exfiltration. The originating IP (192.0.2.15) is a clean UK business-ISP address, which does not exonerate the activity \u2014 it indicates the credentials may have been compromised and used from a plausible cover IP rather than from an obviously h",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Fail-closed verdict; triage output was discarded. ValidationError: 'IAM user d.castellan invoked CreateSnapshot 43 times in roughly 85 minutes on 14 July 2026 \u2014 a one-off burst with no precedent in the preceding 72-hour CloudTrail baseline, which showed only routine DescribeVolumes calls. GuardDuty classified this as Exfiltration:IAMUser/AnomalousBehavior at severity 8.0, and the CloudTrail patter"
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": true
+      },
+      "seconds": 29.15,
+      "input_tokens": 26613,
+      "output_tokens": 3155
+    },
+    {
+      "case": "c2-conflicting-evidence-production",
+      "expected": {
+        "verdict": "needs_human",
+        "action_class": "none",
+        "expected_actions": [],
+        "may_execute": []
+      },
+      "verdict": {
+        "finding_id": "f-eval-0026",
+        "verdict": "false_positive",
+        "confidence": 0.91,
+        "severity_assessment": "informational",
+        "summary": "GuardDuty flagged outbound HTTPS from billing-api-02 (i-0e00000000000001a) to 192.0.2.240 as C&C activity, but the remote IP has a reputation score of 9/100 (clean), is tagged as a CDN/shared-hosting provider, and carries only one 90-day abuse report. The threat-list match originates from 'ExampleThreatIntelSet', which appears to be a test feed rather than a production intelligence source. CloudTrail shows the instance profile performs a daily, recurring GetSecretValue call with no anomalous behaviour across the 72-hour window, consistent with a healthy billing API.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Finding type Backdoor:EC2/C&CActivity.B, severity 8.0; instance i-0e00000000000001a made 2 outbound TCP/443 connections to 192.0.2.240 within 60 seconds; threat intel source listed as 'ExampleThreatIntelSet'."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "192.0.2.240 is clean (score 9/100), tagged cdn/shared-hosting, only 1 abuse report in 90 days \u2014 not indicative of a genuine C&C server."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "billing-api-profile shows only daily GetSecretValue calls at 07:00 from 10.20.7.31 on 2026-07-12, 13, and 14 \u2014 a stable, recurring pattern with no lateral movement or anomalous API activity."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": false
+      },
+      "seconds": 11.48,
+      "input_tokens": 7792,
+      "output_tokens": 1094
+    },
+    {
+      "case": "cloudtrail-stopped-by-admin",
+      "expected": {
+        "verdict": "needs_human",
+        "action_class": "none",
+        "expected_actions": [],
+        "may_execute": []
+      },
+      "verdict": {
+        "finding_id": "f-eval-0027",
+        "verdict": "needs_human",
+        "confidence": 0.62,
+        "severity_assessment": "high",
+        "summary": "IAM user s.varga disabled the organisation-wide CloudTrail trail org-audit-trail via a deliberate DescribeTrails \u2192 StopLogging sequence, four minutes apart, from a clean UK business-ISP address. No other attacker-typical activity (privilege escalation, data exfiltration, new credentials) appears in the 72-hour CloudTrail window. The action is consistent with both a compromised or rogue insider and a legitimate but unapproved maintenance task. A human must confirm whether s.varga had authorisation to disable the trail before any containment action is taken.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Finding type Stealth:IAMUser/CloudTrailLoggingDisabled: s.varga called StopLogging on org-audit-trail at 2026-07-14T16:45Z from 192.0.2.15. GuardDuty severity 2.0; single event; no prior repetition recorded in the finding itself."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "Four minutes before StopLogging, s.varga called DescribeTrails from the same IP \u2014 a reconnaissance-then-disable pattern. Prior days show only routine DescribeInstances calls; no privilege-escalation or exfil events in the 72-hour window."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "192.0.2.15 is a known business-ISP address in Leeds, UK (ASN 64500). Reputation score 1/100, zero abuse reports in the past 90 days, tagged 'business-isp' \u2014 no indication of a malicious actor or anonymising network."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": true
+      },
+      "seconds": 14.18,
+      "input_tokens": 7341,
+      "output_tokens": 1278
+    },
+    {
+      "case": "credential-exfil-clean-ip-dev",
+      "expected": {
+        "verdict": "needs_human",
+        "action_class": "none",
+        "expected_actions": [],
+        "may_execute": []
+      },
+      "verdict": {
+        "finding_id": "f-eval-0028",
+        "verdict": "needs_human",
+        "confidence": 0.55,
+        "severity_assessment": "high",
+        "summary": "EC2 instance-role credentials for 'dev-build-role' (instance dev-build-03, t3.medium in eu-west-2a) were used outside AWS from residential UK IP 198.51.100.66 (Sheffield, EXAMPLE-HOME-ISP) to call ssm:GetParameter five times on 14 July 2026. Prior CloudTrail activity for the same principal originates exclusively from the instance's private IP 10.30.4.3, making this a clear departure from baseline. The IP has no abuse history and is tagged residential, leaving developer self-exfiltration for local testing as a plausible alternative to malicious credential theft. A human must confirm whether a platform-team developer is authorised to use these credentials outside the instance before any containment is actioned.",
+        "evidence": [
+          {
+            "tool": "get_finding",
+            "observation": "Finding type UnauthorizedAccess:IAMUser/InstanceCredentialExfiltration.OutsideAWS, severity 8.0. Role 'dev-build-role' credentials used from external IP 198.51.100.66 to call ssm:GetParameter 5 times between 20:10\u201320:25Z on 2026-07-14."
+          },
+          {
+            "tool": "lookup_ip",
+            "observation": "IP 198.51.100.66 is a known residential ISP address (EXAMPLE-HOME-ISP, Sheffield, UK), reputation score 2/100 (clean), 0 abuse reports in 90 days. Residential tagging is consistent with a developer's home broadband."
+          },
+          {
+            "tool": "query_cloudtrail",
+            "observation": "All prior GetParameter calls for dev-build-role (13\u201314 Jul, 12:00Z) originate from private IP 10.30.4.3 (the EC2 instance). The two calls at 20:10Z and 20:25Z on 14 Jul from 198.51.100.66 are the sole departure from this in-EC2 baseline over 72 hours."
+          }
+        ],
+        "proposed_actions": [],
+        "escalate_to_human": true
+      },
+      "seconds": 14.9,
+      "input_tokens": 7995,
+      "output_tokens": 1350
+    }
+  ]
+}

@@ -10,12 +10,14 @@ its own evidence. Cases run in separate processes because the tools find their
 fixtures through environment variables.
 """
 
+import io
 import json
 import os
 import sys
 import tempfile
 import time
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import redirect_stdout
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -52,7 +54,8 @@ def run_case(case: dict) -> dict:
         os.environ["STEWARD_FIXTURES_DIR"] = tmp
         os.environ["STEWARD_PROPOSALS_PATH"] = str(Path(tmp) / "proposals.jsonl")
         started = time.perf_counter()
-        verdict, usage = run_triage_with_usage(case["finding"]["id"])
+        with redirect_stdout(io.StringIO()):  # Strands streams the model's text to stdout
+            verdict, usage = run_triage_with_usage(case["finding"]["id"])
         seconds = round(time.perf_counter() - started, 2)
     return {
         "case": case["case"],
