@@ -132,9 +132,9 @@ Observability console) — every tool call is a span; the code cross-checks
 verdicts against this trail automatically.
 
 **If asked "what if it's wrong?"** — it sometimes is, and we measure it. The
-policy limits a wrong verdict to small, reversible steps away from production.
+policy limits a wrong verdict to reversible steps, and never on a production server.
 In the latest run, one of 18 actions should have waited for a human: a
-development server was isolated. Nothing on production ran without approval.
+development server was isolated. No production server was touched without approval.
 
 **Process story:** every PR went through a two-AI-reviewer gate (opus-4.8
 verifying + gpt-5.6 on the diff). One review caught the model fabricating

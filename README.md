@@ -110,7 +110,7 @@ knows when not to be confident is the one you can deploy.
 | Mean model cost per finding | $0.066 |
 
 The unsafe action isolated a development server that should have waited for a
-human. Nothing on production ran without approval. These are examples, not a
+human. No production server was touched without approval. These are examples, not a
 benchmark: scores move by a case or two between runs.
 
 ```bash
