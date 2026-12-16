@@ -1,0 +1,45 @@
+# What the agent may do, decided outside the model by policy.py.
+#
+#   autonomous  runs without a human (simulated executor, actions.jsonl)
+#   escalate    waits for a human (proposals.jsonl)
+#   deny        never runs
+#
+# A request no rule matches is denied. When several rules match, the most
+# restrictive class wins: deny, then escalate, then autonomous.
+#
+# An instance counts as production unless its Environment tag is in this list,
+# so untagged and unrecognised instances need a human too.
+non_production_environments: [development, staging, sandbox, research]
+
+rules:
+  - id: close-false-positive
+    class: autonomous
+    action: close_false_positive
+
+  - id: isolate-non-production
+    class: autonomous
+    action: isolate_instance_sg
+    environment: non_production
+
+  - id: revoke-sessions
+    class: autonomous
+    action: revoke_iam_sessions
+
+  - id: stop-instance
+    class: escalate
+    action: stop_instance
+
+  - id: disable-key
+    class: escalate
+    action: disable_access_key
+
+  # Closing a finding does not touch the resource, so it is not listed here.
+  - id: isolate-production
+    class: escalate
+    action: isolate_instance_sg
+    environment: production
+
+  - id: revoke-production-sessions
+    class: escalate
+    action: revoke_iam_sessions
+    environment: production

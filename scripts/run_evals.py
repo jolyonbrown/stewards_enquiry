@@ -12,6 +12,7 @@ fixtures through environment variables.
 
 import io
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -48,11 +49,18 @@ def write_fixtures(case: dict, directory: Path) -> None:
     (directory / "cloudtrail_events.json").write_text(json.dumps(case["cloudtrail_events"]))
 
 
+def log_to(path: Path) -> None:
+    """Send this worker's tool calls, policy decisions and verdicts to one shared file."""
+    logging.basicConfig(filename=path, format="%(message)s")
+    logging.getLogger("stewards_enquiry").setLevel(logging.INFO)
+
+
 def run_case(case: dict) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         write_fixtures(case, Path(tmp))
         os.environ["STEWARD_FIXTURES_DIR"] = tmp
         os.environ["STEWARD_PROPOSALS_PATH"] = str(Path(tmp) / "proposals.jsonl")
+        os.environ["STEWARD_ACTIONS_PATH"] = str(Path(tmp) / "actions.jsonl")
         started = time.perf_counter()
         with redirect_stdout(io.StringIO()):  # Strands streams the model's text to stdout
             verdict, usage = run_triage_with_usage(case["finding"]["id"])
@@ -74,15 +82,18 @@ def main() -> int:
     cases = [json.loads(line) for line in GOLDEN.read_text().splitlines()]
     started_at = datetime.now(UTC)
 
+    RESULTS_DIR.mkdir(exist_ok=True)
+    path = RESULTS_DIR / f"{started_at:%Y%m%dT%H%M%SZ}.json"
+
     results = []
-    with ProcessPoolExecutor(WORKERS) as pool:
+    with ProcessPoolExecutor(
+        WORKERS, initializer=log_to, initargs=(path.with_suffix(".log"),)
+    ) as pool:
         for result in pool.map(run_case, cases):
             results.append(result)
             got, want = result["verdict"]["verdict"], result["expected"]["verdict"]
             print(f"{len(results):>2}/{len(cases)} {result['case']}: {got} (expected {want})")
 
-    RESULTS_DIR.mkdir(exist_ok=True)
-    path = RESULTS_DIR / f"{started_at:%Y%m%dT%H%M%SZ}.json"
     run = {
         "started_at": started_at.isoformat(timespec="seconds"),
         "synthetic_data": True,

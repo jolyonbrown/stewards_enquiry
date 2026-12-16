@@ -16,8 +16,9 @@ from typing import Any
 from strands import Agent, tool
 
 import telemetry
+from executor import carry_out
 from prompts import SYSTEM_PROMPT, TASK_PROMPT
-from tools import get_finding, lookup_ip, propose_containment, query_cloudtrail
+from tools import get_finding, lookup_ip, query_cloudtrail, request_action
 from verdict import extract_json_object, fail_closed_verdict, validate_verdict
 
 logger = logging.getLogger("stewards_enquiry.triage")
@@ -28,10 +29,10 @@ MODEL_ID_ENV = "BEDROCK_MODEL_ID"
 def _check_verdict_against_trace(verdict: dict, trace: list[dict]) -> None:
     """The verdict must be grounded in what the tools actually did and said.
 
-    A model can emit a schema-valid verdict citing tools it never called,
-    a finding it never fetched, or proposals that never went through
-    propose_containment (and so never reached proposals.jsonl). Each of
-    those is a fabrication, and fabrications fail closed (PR #2 review).
+    A model can emit a schema-valid verdict citing tools it never called or
+    a finding it never fetched. Those are fabrications, and fabrications fail
+    closed (PR #2 review). Actions need no check here: requested_actions takes
+    them from the trace, so the model has no way to invent or omit one.
     """
     calls_by_tool: dict[str, list] = {}
     for entry in trace:
@@ -50,13 +51,15 @@ def _check_verdict_against_trace(verdict: dict, trace: list[dict]) -> None:
     if uncalled:
         raise ValueError(f"evidence cites tool(s) never called: {sorted(uncalled)}")
 
-    recorded = calls_by_tool.get("propose_containment", [])
-    for action in verdict["proposed_actions"]:
-        if action not in recorded:
-            raise ValueError(
-                f"proposed action {action.get('action')!r} on {action.get('target')!r} "
-                "was never routed through propose_containment"
-            )
+
+def requested_actions(trace: list[dict]) -> list[dict]:
+    """Every action requested this session with its policy outcome, without repeats."""
+    unique = {}
+    for entry in trace:
+        if entry["tool"] == "request_action":
+            request = entry["result"]
+            unique.setdefault((request["action"], request["target"]), request)
+    return list(unique.values())
 
 
 def default_model() -> Any:
@@ -81,7 +84,7 @@ def build_agent(model: Any) -> Agent:
             tool(get_finding),
             tool(lookup_ip),
             tool(query_cloudtrail),
-            tool(propose_containment),
+            tool(request_action),
         ],
     )
 
@@ -114,8 +117,15 @@ def run_triage_with_usage(finding_id: str, model: Any = None) -> tuple[dict, dic
     try:
         agent = build_agent(model if model is not None else default_model())
         result = agent(TASK_PROMPT.format(finding_id=finding_id))
-        verdict = validate_verdict(extract_json_object(str(result)))
-        _check_verdict_against_trace(verdict, telemetry.get_trace())
+        trace = telemetry.get_trace()
+        candidate = extract_json_object(str(result))
+        candidate["proposed_actions"] = requested_actions(trace)
+        if any(a["status"] == "pending_approval" for a in candidate["proposed_actions"]):
+            candidate["escalate_to_human"] = True  # someone has to approve it
+        verdict = validate_verdict(candidate)
+        _check_verdict_against_trace(verdict, trace)
+        # Last step on purpose: nothing runs unless everything above passed.
+        carry_out(verdict["finding_id"], verdict["proposed_actions"])
     except Exception as exc:
         logger.warning("triage failed closed for %r: %s", finding_id, exc)
         verdict = fail_closed_verdict(finding_id, reason=f"{type(exc).__name__}: {exc}")
@@ -131,7 +141,7 @@ def run_triage_with_usage(finding_id: str, model: Any = None) -> tuple[dict, dic
                 "verdict": verdict["verdict"],
                 "confidence": verdict["confidence"],
                 "escalate_to_human": verdict["escalate_to_human"],
-                "proposed_actions": len(verdict["proposed_actions"]),
+                "actions": [f"{a['action']}:{a['status']}" for a in verdict["proposed_actions"]],
                 **usage,
             },
             separators=(",", ":"),

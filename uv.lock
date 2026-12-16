@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -2046,6 +2046,7 @@ dependencies = [
     { name = "bedrock-agentcore" },
     { name = "botocore", extra = ["crt"] },
     { name = "jsonschema" },
+    { name = "pyyaml" },
     { name = "strands-agents" },
 ]
 
@@ -2055,6 +2056,7 @@ requires-dist = [
     { name = "bedrock-agentcore", specifier = ">=1.9.1" },
     { name = "botocore", extras = ["crt"], specifier = ">=1.35.0" },
     { name = "jsonschema", specifier = ">=4.23" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "strands-agents", specifier = ">=1.15.0" },
 ]
 

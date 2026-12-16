@@ -59,7 +59,9 @@ def test_golden_verdict_class(stem):
     validate_verdict(verdict)
     assert verdict["verdict"] == expected["verdict"]
 
-    proposed = {a["action"] for a in verdict["proposed_actions"]}
+    # All three findings are production or need a human: nothing may have run.
+    assert all(a["status"] != "executed" for a in verdict["proposed_actions"])
+    proposed = {a["action"] for a in verdict["proposed_actions"] if a["status"] != "denied"}
     if expected["actions"]:
         assert proposed, f"{stem}: expected a containment proposal, got none"
         assert proposed <= expected["actions"], f"disproportionate proposal(s): {proposed}"

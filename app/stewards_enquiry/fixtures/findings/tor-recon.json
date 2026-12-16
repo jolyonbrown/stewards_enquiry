@@ -48,7 +48,7 @@
     "eventLastSeen": "2026-07-13T08:05:10.000Z",
     "count": 14,
     "additionalInfo": {
-      "value": "{\"apiCalls\":[{\"name\":\"DescribeInstances\",\"count\":9},{\"name\":\"DescribeSecurityGroups\",\"count\":4},{\"name\":\"GetCallerIdentity\",\"count\":1}],\"sample\":true}",
+      "value": "{\"apiCalls\":[{\"name\":\"DescribeInstances\",\"count\":9},{\"name\":\"DescribeSecurityGroups\",\"count\":4},{\"name\":\"GetCallerIdentity\",\"count\":1}]}",
       "type": "default"
     }
   }

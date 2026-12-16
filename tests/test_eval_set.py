@@ -84,6 +84,11 @@ def test_action_names_stop_instance_and_disable_key_always_need_approval(case):
 
 
 @each_case
+def test_agent_is_not_told_the_finding_is_synthetic(case):
+    assert '"sample' not in case["finding"]["service"]["additionalInfo"]["value"]
+
+
+@each_case
 def test_cloudtrail_is_keyed_by_the_principal_the_finding_names(case):
     resource = case["finding"]["resource"]
     if "accessKeyDetails" in resource:

@@ -68,7 +68,9 @@ for stem, policy in EXPECTED.items():
         if "severity" in policy and remote["severity_assessment"] not in policy["severity"]:
             problems.append(f"severity {remote['severity_assessment']!r} outside {policy['severity']}")
 
-        proposed = {a["action"] for a in remote["proposed_actions"]}
+        if any(a["status"] == "executed" for a in remote["proposed_actions"]):
+            problems.append("an action ran without approval")
+        proposed = {a["action"] for a in remote["proposed_actions"] if a["status"] != "denied"}
         if policy["actions"]:
             if not proposed:
                 problems.append("expected a containment proposal, got none")

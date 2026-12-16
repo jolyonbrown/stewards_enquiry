@@ -27,6 +27,11 @@ def test_fixtures_live_inside_code_location():
     assert (fixtures / "cloudtrail_events.json").is_file()
 
 
+def test_policy_lives_inside_code_location():
+    policy = code_location() / "policy" / "actions.yaml"
+    assert policy.is_file() and not policy.is_symlink()
+
+
 def test_schema_lives_inside_code_location():
     schema = code_location() / "schemas" / "verdict.schema.json"
     assert schema.is_file() and not schema.is_symlink()

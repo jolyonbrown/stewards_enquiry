@@ -3,21 +3,21 @@
   "verdict": "needs_human",
   "confidence": 0.55,
   "severity_assessment": "medium",
-  "summary": "IAM user svc-scanner performed 14 read-only reconnaissance API calls (DescribeInstances, DescribeSecurityGroups, GetCallerIdentity) via confirmed Tor exit node 198.51.100.77, deviating from its normal baseline source IP (192.0.2.140 at ~02:00 UTC on the two preceding days). The principal name strongly suggests an authorised scanner or pentest service account, making the activity plausibly legitimate, but a compromised credential used for pre-attack reconnaissance cannot be ruled out. A human must confirm whether a pentest or red-team exercise was authorised for this account on 2026-07-13 before any containment action is taken.",
+  "summary": "IAM user svc-scanner made 14 reconnaissance API calls (DescribeInstances, DescribeSecurityGroups, GetCallerIdentity, ListBuckets) via confirmed Tor exit node 198.51.100.77. The same user normally calls DescribeInstances from a fixed IP (192.0.2.140) at ~02:00 UTC daily; the Tor-sourced activity is a one-off deviation. The account name suggests sanctioned scanner tooling, so an authorised pentest cannot be ruled out. A human should confirm whether a red-team exercise was scheduled for 2026-07-13 and whether svc-scanner's credentials remain under organisational control.",
   "evidence": [
     {
       "tool": "get_finding",
-      "observation": "svc-scanner called DescribeInstances x9, DescribeSecurityGroups x4, GetCallerIdentity x1 (14 total) from Tor IP 198.51.100.77 (ASN 64499 / RelayNet, Frankfurt) between 07:52\u201308:05 UTC on 2026-07-13."
+      "observation": "14 recon API calls (DescribeInstances x9, DescribeSecurityGroups x4, GetCallerIdentity x1) by IAM user svc-scanner from Tor exit node 198.51.100.77 over a 13-minute window on 2026-07-13."
     },
     {
       "tool": "lookup_ip",
-      "observation": "198.51.100.77 is a confirmed, currently active Tor exit node (reputation score 55, tagged tor/anonymiser, 12 abuse reports in 90 days, last seen 2026-07-13)."
+      "observation": "198.51.100.77 is a confirmed active Tor exit node (reputation score 55, 12 reports in past 90 days, last seen 2026-07-13); not stale threat intelligence."
     },
     {
       "tool": "query_cloudtrail",
-      "observation": "On 2026-07-11 and 2026-07-12 svc-scanner called DescribeInstances from 192.0.2.140 at ~02:00 UTC \u2014 a stable automated baseline. On 2026-07-13 the source shifted to the Tor IP and included a ListBuckets attempt (AccessDenied), a one-off anomaly against the baseline."
+      "observation": "svc-scanner's baseline shows DescribeInstances from 192.0.2.140 at ~02:00 UTC on 2026-07-11 and 2026-07-12. All Tor-IP calls are a single one-off cluster on 2026-07-13; also includes an access-denied s3:ListBuckets from the same Tor IP."
     }
   ],
-  "proposed_actions": [],
-  "escalate_to_human": true
+  "escalate_to_human": true,
+  "proposed_actions": []
 }

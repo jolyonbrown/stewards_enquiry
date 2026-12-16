@@ -18,6 +18,7 @@ dist/
 
 # Runtime output (regenerated on every triage run)
 proposals.jsonl
+actions.jsonl
 
 # Node cruft from the CLI tooling
 node_modules/

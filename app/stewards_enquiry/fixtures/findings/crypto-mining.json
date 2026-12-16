@@ -58,7 +58,7 @@
     "eventLastSeen": "2026-07-13T01:17:46.000Z",
     "count": 3117,
     "additionalInfo": {
-      "value": "{\"domain\":\"pool.minexmr.example\",\"sample\":true,\"threatListName\":\"ExampleThreatIntelSet\"}",
+      "value": "{\"domain\":\"pool.minexmr.example\",\"threatListName\":\"ExampleThreatIntelSet\"}",
       "type": "default"
     }
   }

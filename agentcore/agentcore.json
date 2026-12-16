@@ -18,7 +18,8 @@
       "protocol": "HTTP",
       "envVars": [
         { "name": "BEDROCK_MODEL_ID", "value": "eu.anthropic.claude-sonnet-4-6" },
-        { "name": "STEWARD_PROPOSALS_PATH", "value": "/tmp/proposals.jsonl" }
+        { "name": "STEWARD_PROPOSALS_PATH", "value": "/tmp/proposals.jsonl" },
+        { "name": "STEWARD_ACTIONS_PATH", "value": "/tmp/actions.jsonl" }
       ]
     }
   ],
