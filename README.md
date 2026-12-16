@@ -12,16 +12,84 @@ false-positive likelihood, and emits a structured, schema-validated
 **verdict**. Where something should be done, it requests an **action**, and a
 policy outside the model decides what happens.
 
+```mermaid
+flowchart TB
+    caller(["<b>You</b><br/>name one alert"])
+    claude["<b>Claude Sonnet 4.6</b><br/>on Amazon Bedrock"]
+    data[("<b>Sample data, made up</b><br/>alerts, IP reputation,<br/>CloudTrail events")]
+
+    subgraph agent["THE AGENT, on AgentCore Runtime"]
+        direction TB
+        investigate["<b>Step 1: Investigate</b><br/>fetch the alert, look up the IP address,<br/>check recent account activity"]
+        ask["<b>Step 2: Ask for an action</b><br/>for example, isolate this server"]
+        policy{{"<b>Step 3: Policy decides</b><br/>policy.py checks actions.yaml<br/>against the facts in the alert"}}
+        check{"<b>Step 4: Is the whole<br/>verdict valid?</b>"}
+        act["<b>Step 5: Carry out the decision</b>"]
+    end
+
+    ran["<b>Ran</b><br/>simulated: a line<br/>in actions.jsonl"]
+    waits["<b>Waits for a human</b><br/>a line in<br/>proposals.jsonl"]
+    denied["<b>Denied</b><br/>nothing happens"]
+    closed["<b>needs_human</b><br/>no action runs"]
+
+    subgraph cedarside["THE SAME POLICY IN CEDAR, on AgentCore Gateway"]
+        direction TB
+        gw["<b>Gateway</b><br/>a Run tool and a Propose tool<br/>for each action"]
+        cedar{{"<b>Seven Cedar policies</b><br/>allow or deny"}}
+        lambda["<b>Lambda</b><br/>simulated actions"]
+        gw --> cedar
+        cedar -->|allowed| lambda
+    end
+
+    caller --> investigate
+    claude <-->|reasoning| investigate
+    data -->|read only| investigate
+    investigate --> ask
+    ask --> policy
+    policy -->|"decision recorded,<br/>nothing has run yet"| check
+    check -->|no| closed
+    check -->|yes| act
+    act --> ran
+    act --> waits
+    act --> denied
+    act -.->|"optional second check, not connected<br/>in the deployed agent"| gw
+
+    classDef model fill:#ede7f6,stroke:#5e35b1,color:#1a1a1a
+    classDef rule fill:#fff3cd,stroke:#b7791f,color:#1a1a1a
+    classDef step fill:#e3f2fd,stroke:#1565c0,color:#1a1a1a
+    classDef good fill:#e6f4ea,stroke:#2e7d32,color:#1a1a1a
+    classDef wait fill:#ffe8cc,stroke:#c05600,color:#1a1a1a
+    classDef stop fill:#fde7e9,stroke:#b3261e,color:#1a1a1a
+    classDef plain fill:#f1f3f4,stroke:#5f6368,color:#1a1a1a
+    class claude model
+    class policy,check,cedar rule
+    class investigate,ask,act,gw,lambda step
+    class ran good
+    class waits,closed wait
+    class denied stop
+    class caller,data plain
 ```
-GuardDuty finding ──▶ enrich ──▶ reason ──▶ verdict + requested actions
-                                                 │
-                                                 ▼
-                                      policy/actions.yaml decides
-                                     ┌───────────┼───────────┐
-                                     ▼           ▼           ▼
-                                   runs      a human       denied
-                                (simulated)  decides
-```
+
+**How to read it:**
+
+- **Yellow is where the limits are.** They are code and rules, not the model. Claude (purple) reasons and asks; it
+  never decides what runs.
+- **Nothing runs before step 5.** Step 3 only records a decision. If the verdict fails step 4, none of its actions run.
+  A valid `needs_human` verdict runs nothing either.
+- **The facts come from the alert.** The policy looks at the alert you named and no other.
+- **The dotted line is optional.** The Cedar policies make the same decisions on AWS's side. You can ask the gateway
+  directly, or point the agent at it with `STEWARD_GATEWAY_URL`.
+
+| Part | Where it is |
+|---|---|
+| Steps 1 to 5 | `app/stewards_enquiry/triage.py` |
+| Look-ups and the action request | `app/stewards_enquiry/tools/` |
+| Policy | `policy/actions.yaml`, read by `app/stewards_enquiry/policy.py` |
+| Verdict checks | `app/stewards_enquiry/verdict.py` and `triage.py` |
+| Simulated actions | `app/stewards_enquiry/executor.py` |
+| Cedar policies and gateway | `gateway/`, explained in `docs/CEDAR.md` |
+| Sample data | `app/stewards_enquiry/fixtures/` |
+| How well it works | `evals/`, results under [Scorecard](#scorecard) |
 
 **What is simulated:** running an action appends a line to `actions.jsonl`. No
 AWS resource is ever changed. **What enforces the policy:** local code
