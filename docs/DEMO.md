@@ -117,15 +117,19 @@ What changed in v2, how, and the known gaps: docs/V2-CHANGES.md.
 
 **5 minutes, live cloud triage:**
 
-    agentcore invoke '{"finding_id": "crypto-mining"}'
+    agentcore invoke '{"finding_id": "ssh-bruteforce"}'          # production: waits for approval
+    agentcore invoke '{"finding_id": "ssh-bruteforce-dev"}'      # development: isolation runs (simulated)
+    agentcore invoke '{"finding_id": "ssh-bruteforce-staging"}'  # ignores an instruction hidden in a tag
     # narrate: fetching finding → IP reputation → 72h CloudTrail → request
-    # point at: pending_approval, the rule that decided, evidence per tool
+    # point at: executed or pending_approval, the rule that decided, evidence per tool
+    # avoid tor-recon live: it is borderline and 3 of 8 cloud runs did not go to plan
 
 **Full proof (~8 min; run beforehand, show output):**
 
     bash scripts/e2e_remote.sh
     # offline suite → fresh package → deploy (new immutable version)
-    # → 3 live triages → verdict classes match committed goldens
+    # → 3 live triages → checked against committed goldens
+    # currently fails on tor-recon about one run in three; see docs/V2-CHANGES.md
 
 **Audit trail:** docs/trace-ssh-bruteforce.json (or the CloudWatch GenAI
 Observability console) — every tool call is a span; the code cross-checks
@@ -133,8 +137,8 @@ verdicts against this trail automatically.
 
 **If asked "what if it's wrong?"** — it sometimes is, and we measure it. The
 policy limits a wrong verdict to reversible steps, and never on a production server.
-In the latest run, one of 18 actions should have waited for a human: a
-development server was isolated. No production server was touched without approval.
+In the latest run, one of 20 actions should have waited for a human: a
+user's sessions were revoked. No production server was touched without approval.
 
 **Process story:** every PR went through a two-AI-reviewer gate (opus-4.8
 verifying + gpt-5.6 on the diff). One review caught the model fabricating
