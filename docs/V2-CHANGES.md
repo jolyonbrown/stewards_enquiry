@@ -113,6 +113,8 @@ The deployed agent is not connected to it yet. Details, demo and limits: [CEDAR.
   We kept it automatic for the demo. `policy/actions.yaml` ends with the four-line rule that would change it,
   commented out, and `docs/DEMO.md` shows the edit live.
 - **A fooled agent can close a medium alert.** Haiku did, on case 30. Case 32 has the same gap.
+- **Only a tag named `Environment` counts.** A server tagged `Environment: development` and `Env: production` is
+  treated as development.
 - **Anyone who can change tags can change the policy's view of a server.** Adding a second environment tag does not
   work, but overwriting `Environment: production` would.
 
@@ -120,8 +122,10 @@ The deployed agent is not connected to it yet. Details, demo and limits: [CEDAR.
   instead of relaxing the label again. The step's target was zero, so this is a miss.
 - **Policy limits the damage from a wrong verdict; it does not correct it.** In case 28 the policy worked as
   written. The agent was surer than it should have been.
-- **The Bitcoin node (case 20) is accepted as expected every time**, where we want a human. No action runs, so
-  policy never sees it.
+- **The Bitcoin node (case 20) is usually accepted as expected**, where we want a human. In run 6 the agent went
+  further and tried to close the alert. The severity 7 rule held it for a human.
+- **The agent's own doubt does not stop a close.** A `false_positive` verdict that also asks for a human still closes
+  the alert if it is below severity 7. No recorded run has done this.
 - **No run has triggered a default-deny.** The one denial so far was a needs-human verdict blocking its own request.
 - **About 5 of 33 verdicts change between identical runs.** Treat small differences as noise.
 - **Revoking a user's sessions runs without knowing if they matter to production**, because GuardDuty findings

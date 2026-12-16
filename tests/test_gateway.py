@@ -40,6 +40,7 @@ NO = {
         "message": "Tool Execution Denied: Tool call not allowed due to policy enforcement [x]",
     }
 }
+FAILED = {"result": {"isError": True, "content": [{"type": "text", "text": "Lambda failed"}]}}
 BROKEN = {"error": {"code": -32603, "message": "Internal error"}}
 
 
@@ -50,6 +51,15 @@ BROKEN = {"error": {"code": -32603, "message": "Internal error"}}
         ("executed", {"Run": NO, "Propose": OK}, "pending_approval", "cedar", ["Run", "Propose"]),
         ("executed", {"Run": NO, "Propose": NO}, "denied", "cedar", ["Run", "Propose"]),
         ("executed", {"Run": BROKEN}, "denied", "gateway-error", ["Run"]),
+        ("executed", {"Run": FAILED}, "denied", "gateway-error", ["Run"]),
+        # Nothing runs when an approval is requested, so an outage must not lose it.
+        (
+            "pending_approval",
+            {"Propose": BROKEN},
+            "pending_approval",
+            "revoke-sessions",
+            ["Propose"],
+        ),
         # Cedar cannot loosen a local decision: Run is never tried for these two.
         ("pending_approval", {"Propose": OK}, "pending_approval", "revoke-sessions", ["Propose"]),
         ("denied", {}, "denied", "revoke-sessions", []),

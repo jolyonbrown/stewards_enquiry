@@ -74,6 +74,14 @@ def test_every_action_in_the_yaml_policy_is_a_gateway_tool():
     assert set(ACTIONS) == {rule["action"] for rule in load_policy()["rules"]}
 
 
+def test_the_gateway_enforces_and_the_amendment_is_off_by_default():
+    template = render()
+    gateway = template["Resources"]["Gateway"]["Properties"]
+    assert gateway["PolicyEngineConfiguration"]["Mode"] == "ENFORCE"
+    assert gateway["AuthorizerType"] == "AWS_IAM"
+    assert template["Parameters"]["AmendmentMode"]["Default"] == "LOG_ONLY"
+
+
 def test_only_the_amendment_can_be_log_only():
     modes = {
         r["Properties"]["Name"]: r["Properties"]["EnforcementMode"]

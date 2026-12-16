@@ -103,6 +103,9 @@ def send(requested: dict, finding: dict) -> dict:
             return requested
         return {**requested, "status": "denied", "rule": "cedar"}
     except Exception as exc:
-        # Unreachable or unclear. Not recorded as executed, and a human is told.
+        # Unreachable or unclear. An approval request stays in the queue; anything else
+        # is not recorded as executed. Either way a human is told.
         logger.warning("gateway call failed for %s on %s: %s", action, target, exc)
+        if requested["status"] == "pending_approval":
+            return requested
         return {**requested, "status": "denied", "rule": "gateway-error"}

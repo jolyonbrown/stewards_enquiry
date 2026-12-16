@@ -71,7 +71,7 @@ Run the agent itself through the gateway (needs `BEDROCK_MODEL_ID` as well):
   yet**; it uses `policy.py`. Connecting it needs that variable and permission to call the gateway.
 - `policy.py` still decides first, because the model needs an answer before it writes its verdict. The gateway is a
   second check when the action is sent. It can make a decision stricter, never looser. If the gateway cannot be
-  reached, the action is not recorded as executed and a human is told.
+  reached, the action is not recorded as executed, approval requests stay in the queue, and a human is told.
 - Only the actions moved. The three read-only lookup tools still run inside the agent.
 - The actions behind the gateway are simulated. That Lambda can write its own logs and nothing else.
 
