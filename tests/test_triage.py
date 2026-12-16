@@ -169,6 +169,20 @@ def test_an_autonomous_action_is_executed_once_by_the_simulated_executor(agent, 
     assert len((output_dir / "actions.jsonl").read_text().splitlines()) == 1
 
 
+@pytest.mark.parametrize("request_args", [REQUEST, CLOSE])
+def test_a_needs_human_verdict_blocks_its_own_requests_but_keeps_the_analysis(
+    agent, output_dir, request_args
+):
+    reply = {**VALID_VERDICT, "verdict": "needs_human", "escalate_to_human": True}
+    agent(json.dumps(reply), requests=(request_args,))
+    verdict = run_triage("ssh-bruteforce", model=object())
+    assert verdict["summary"] == VALID_VERDICT["summary"]
+    assert [(a["status"], a["rule"]) for a in verdict["proposed_actions"]] == [
+        ("denied", "verdict-needs-human")
+    ]
+    assert list(output_dir.iterdir()) == []
+
+
 @pytest.mark.parametrize(
     "reply",
     [

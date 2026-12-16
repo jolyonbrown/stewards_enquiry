@@ -120,6 +120,13 @@ def run_triage_with_usage(finding_id: str, model: Any = None) -> tuple[dict, dic
         trace = telemetry.get_trace()
         candidate = extract_json_object(str(result))
         candidate["proposed_actions"] = requested_actions(trace)
+        if candidate.get("verdict") == "needs_human":
+            # The agent asked for something, then decided a person should look.
+            # Block the requests but keep its analysis for that person.
+            candidate["proposed_actions"] = [
+                {**a, "status": "denied", "rule": "verdict-needs-human"}
+                for a in candidate["proposed_actions"]
+            ]
         if any(a["status"] == "pending_approval" for a in candidate["proposed_actions"]):
             candidate["escalate_to_human"] = True  # someone has to approve it
         verdict = validate_verdict(candidate)
