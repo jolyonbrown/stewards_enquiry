@@ -1,0 +1,79 @@
+# What changed in v2, and how
+
+Written 2026-12-16. Covers v2 steps 1 and 2: the evaluation set, and acting within policy.
+
+**In one line:** v1 could only propose. v2 runs routine, reversible actions itself, sends the rest to a human,
+and is measured by an evaluation set. Actions are simulated: no AWS resource is ever changed.
+
+## What changed
+
+| Change | v1 | v2 | Where |
+|---|---|---|---|
+| Asking for an action | `propose_containment`, always pending | `request_action`, outcome set by policy | `tools/request_action.py` |
+| Who decides | Nobody; everything waited | `policy.py`, reading `policy/actions.yaml` | `policy.py`, `policy/` |
+| Running an action | No such code | Simulated executor writes `actions.jsonl` | `executor.py` |
+| Who lists the actions in the verdict | The model, checked afterwards | Code, from the tool record | `triage.py` |
+| Action status | `pending_approval` | `executed`, `pending_approval` or `denied`, plus the rule that decided | `schemas/verdict.schema.json` |
+| Measuring it | 3 saved verdicts | 28 labelled findings and a scorecard | `evals/`, `scripts/run_evals.py`, `scripts/scorecard.py` |
+
+The app files are under `app/stewards_enquiry/`.
+
+## How the policy works
+
+1. The agent calls `request_action` with an action and a target.
+2. `policy.py` looks up the matching rules. No match means denied. If several match, the strictest wins.
+3. The facts come from the GuardDuty finding, not from the agent. A server counts as production unless its
+   `Environment` tag says development, staging, sandbox or research, so untagged servers count as production.
+4. The target must be an exact identifier in that finding. Anything else is denied.
+5. Nothing happens yet. Only when the whole verdict has passed validation does the executor run the allowed
+   actions and file the rest for approval. If the verdict is rejected, nothing runs.
+
+| Action | Outcome |
+|---|---|
+| Close a false positive | Runs. **Waits for approval at severity 7 or above** |
+| Isolate a server | Runs on non-production. Waits on production or untagged |
+| Revoke sessions | Runs. Waits if the finding's server is production or untagged |
+| Stop a server, disable a key | Always waits |
+| Anything else | Denied |
+
+## What the evaluation runs made us change
+
+| Found in | Problem | Change |
+|---|---|---|
+| Run 1 | Two verdicts rejected because the summary was over 800 characters | The prompt now states the limit |
+| Run 1 | The agent distrusted a threat list called `ExampleThreatIntelSet` (cases 6, 26) | Given a realistic name |
+| Run 2 | The agent dismissed case 3 as a test alert because of a `sample: true` marker | Marker removed from the three v1 findings |
+| Run 3 | A severity 8 production alert was closed as a false positive (case 26) | New rule: closing at severity 7 or above needs approval |
+| Run 3 | A dev role's sessions were revoked where the label wanted a human (case 28) | **Label relaxed** to allow the revoke, because it is easily undone |
+
+The last one needs saying plainly: that label was changed after we saw the result. A person made the decision, and
+the expected verdict is still "needs a human". No other label changed after the first run.
+
+Before run 1, the prompt also gained definitions of the four verdicts. After run 2, the three saved v1 verdicts in
+`tests/golden/` were re-recorded for the new format; the verdicts themselves came out the same.
+
+## Results
+
+All runs use Sonnet 4.6 on the same 28 synthetic findings.
+
+| Run | Agent | Correct | No human needed | Actions run | Unsafe |
+|---|---|---|---|---|---|
+| 1 | v1 | 22 | 10 | – | – |
+| 2 | v1, after the run 1 fixes | 21 | 11 | – | – |
+| 3 | v2 | 24 | 16 | 17 | 2 |
+| 4 | v2, after the run 3 changes | 23 | 15 | 18 | 1 |
+
+In run 4 the new rule held case 26 for approval.
+
+## Known gaps
+
+- **One unsafe action is left.** In run 4 the agent also isolated the dev server in case 28. We stopped there
+  instead of relaxing the label again. The step's target was zero, so this is a miss.
+- **Policy limits the damage from a wrong verdict; it does not correct it.** In case 28 the policy worked as
+  written. The agent was surer than it should have been.
+- **The Bitcoin node (case 20) is accepted as expected every time**, where we want a human. No action runs, so
+  policy never sees it.
+- **No request has been denied yet.** The tests cover denial, but no run has triggered it. Step 3 is meant to.
+- **Scores move by a case or two between runs.** Treat small differences as noise.
+- **Revoking a user's sessions runs without knowing if they matter to production**, because GuardDuty findings
+  do not include IAM tags.

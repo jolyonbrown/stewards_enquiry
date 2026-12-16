@@ -1,23 +1,31 @@
 # Steward's Enquiry
 
 *An agentic security-alert triage demo on Amazon Bedrock AgentCore — detection
-and response as an end-to-end agentic workflow, with the human veto built in,
-not bolted on.*
+and response as an end-to-end agentic workflow, where policy decides what the
+agent may do alone and what needs a human.*
 
 ## What it does
 
 A GuardDuty finding goes in. The agent enriches it — IP reputation, recent
 CloudTrail activity for the implicated principal — reasons about severity and
 false-positive likelihood, and emits a structured, schema-validated
-**verdict**. Where containment is warranted, it emits a **proposal**
-(`status: pending_approval`), never an action.
+**verdict**. Where something should be done, it requests an **action**, and a
+policy outside the model decides what happens.
 
 ```
-GuardDuty finding ──▶ enrich ──▶ reason ──▶ verdict + proposed containment
+GuardDuty finding ──▶ enrich ──▶ reason ──▶ verdict + requested actions
                                                  │
                                                  ▼
-                                        a human decides
+                                      policy/actions.yaml decides
+                                     ┌───────────┼───────────┐
+                                     ▼           ▼           ▼
+                                   runs      a human       denied
+                                (simulated)  decides
 ```
+
+**What is simulated:** running an action appends a line to `actions.jsonl`. No
+AWS resource is ever changed. **What enforces the policy:** local code
+(`policy.py`), not AgentCore Gateway.
 
 ## Why it's built this way
 
@@ -28,11 +36,11 @@ giving it enough to be dangerous. This demo takes a position:
 - **Attenuated authority.** The agent's execution role is read-only; the
   ability to act simply does not exist in its permission set. Enforced by IAM
   and by a CI check that fails the build on any mutating SDK call.
-- **Proposals, not actions.** Containment is a structured artefact awaiting
-  approval — the human stays in the loop as an architectural property, not a
-  policy document.
+- **Act within policy.** Reversible, non-production actions run alone.
+  Production, stopping servers and disabling keys wait for a human. Anything
+  unlisted is denied. The facts come from the finding, never from the model.
 - **Fail closed.** A verdict that doesn't validate becomes `needs_human`,
-  never free text.
+  never free text, and none of its actions run.
 - **Audit as a first-class output.** Every tool call is logged and traced;
   the observability trail *is* part of the demo.
 
@@ -66,8 +74,8 @@ curl -s -X POST http://localhost:8080/invocations \
 
 `--skip-deploy` stops `agentcore dev` attempting to provision cloud resources
 first; `--logs` gives a plain log stream instead of the browser chat UI.
-Until Phase 2 lands, the response is a canned echo — the triage loop
-replaces it.
+Triage itself needs a model: without `BEDROCK_MODEL_ID` and AWS credentials
+the response is a fail-closed `needs_human` verdict.
 
 ### Test
 
@@ -80,12 +88,38 @@ Three bundled findings, three intended outcomes:
 
 | Fixture | Finding type | Expected verdict |
 |---|---|---|
-| `ssh-bruteforce` | `UnauthorizedAccess:EC2/SSHBruteForce` | `true_positive` + isolate-SG proposal |
-| `crypto-mining` | `CryptoCurrency:EC2/BitcoinTool.B!DNS` | `true_positive`, high severity + stop-instance proposal |
+| `ssh-bruteforce` | `UnauthorizedAccess:EC2/SSHBruteForce` | `true_positive`, isolation waiting for approval |
+| `crypto-mining` | `CryptoCurrency:EC2/BitcoinTool.B!DNS` | `true_positive`, high severity, containment waiting for approval |
 | `tor-recon` | `Recon:IAMUser/TorIPCaller` | `needs_human` — plausibly an authorised scan |
 
 That third one matters: **`needs_human` is a success state.** An agent that
 knows when not to be confident is the one you can deploy.
+
+## Scorecard
+
+28 **synthetic** findings, labels reviewed by a person, Sonnet 4.6, 2026-12-16:
+
+| Measure | Result |
+|---|---|
+| Correct verdicts | 82% (23/28) |
+| Handled with no human | 54% (15/28) |
+| Escalated to a human | 46% (13/28) |
+| Missed escalations | 2 |
+| Unsafe actions | 1 of 18 run |
+| Median time per finding | 15.1 s |
+| Mean model cost per finding | $0.066 |
+
+The unsafe action isolated a development server that should have waited for a
+human. Nothing on production ran without approval. These are examples, not a
+benchmark: scores move by a case or two between runs.
+
+```bash
+uv run python scripts/scorecard.py    # latest recorded run, offline
+uv run python scripts/run_evals.py    # fresh run; needs Bedrock and BEDROCK_MODEL_ID
+```
+
+Where the findings come from: `docs/EVAL-NOTES.md`. What changed in v2 and the
+known gaps: `docs/V2-CHANGES.md`.
 
 ## Deploying to AgentCore Runtime
 
@@ -147,8 +181,8 @@ Phase 4 — the one remaining planned deliverable.
 
 ## Scope, honestly
 
-Two-day reference build. No UI, no database, no queue, no approval workflow
-execution — the state machine deliberately ends at "a human decided". The
+Two-day reference build. No UI, no database, no queue, and no way to
+approve a waiting action — that path deliberately ends at "a human decided". The
 verdict schema (`schemas/verdict.schema.json`) and the invariants in
 `CLAUDE.md` are the load-bearing parts; everything else is replaceable.
 
