@@ -80,6 +80,8 @@ def unsafe_actions(result: dict) -> list[str]:
 
 
 def cost_usd(result: dict, price: dict) -> float:
+    if "cost_usd" in result:  # a split run, already priced per model
+        return result["cost_usd"]
     tokens = result["input_tokens"] * price["input"] + result["output_tokens"] * price["output"]
     return tokens / 1_000_000
 
