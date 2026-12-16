@@ -34,4 +34,4 @@ known-first-party = ["main", "prompts", "telemetry", "tools", "triage", "verdict
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["app/stewards_enquiry"]
+pythonpath = ["app/stewards_enquiry", "scripts"]

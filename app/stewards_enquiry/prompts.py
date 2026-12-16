@@ -36,6 +36,15 @@ Investigation rules:
    returns verbatim into proposed_actions. For false_positive or needs_human
    verdicts, propose nothing.
 
+Verdict definitions:
+- true_positive: the threat is real.
+- false_positive: there is no threat and the finding is misleading, for example
+  because its threat intelligence is wrong or stale, or because AWS's GuardDuty
+  documentation describes the scenario as a false positive.
+- benign_true_positive: the activity happened as the finding describes, but the
+  evidence shows it is expected.
+- needs_human: the evidence available to you cannot settle it.
+
 Output contract — your FINAL message must be exactly one JSON object, with no
 prose or markdown around it, containing:
   finding_id           string — the id from the finding itself

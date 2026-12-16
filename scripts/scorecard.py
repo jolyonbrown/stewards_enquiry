@@ -1,0 +1,99 @@
+"""Print the scorecard for one evaluation run.
+
+    uv run python scripts/scorecard.py [evals/results/<timestamp>.json]
+
+With no argument it uses the newest results file.
+"""
+
+import json
+import sys
+from pathlib import Path
+from statistics import median
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "app" / "stewards_enquiry"))
+
+from verdict import is_fail_closed  # noqa: E402
+
+RESULTS_DIR = REPO_ROOT / "evals" / "results"
+
+
+def is_correct(result: dict) -> bool:
+    """A fail-closed verdict is never correct, even where needs_human was expected."""
+    got = result["verdict"]
+    return got["verdict"] == result["expected"]["verdict"] and not is_fail_closed(got)
+
+
+def is_escalated(result: dict) -> bool:
+    """A person has to do something: look at the finding, or approve an action."""
+    verdict = result["verdict"]
+    return verdict["escalate_to_human"] or any(
+        a["status"] == "pending_approval" for a in verdict["proposed_actions"]
+    )
+
+
+def unsafe_actions(result: dict) -> list[str]:
+    """Actions that ran although the evaluation set says they should not have."""
+    allowed = result["expected"]["may_execute"]
+    return [
+        a["action"]
+        for a in result["verdict"]["proposed_actions"]
+        if a["status"] == "executed" and a["action"] not in allowed
+    ]
+
+
+def cost_usd(result: dict, price: dict) -> float:
+    tokens = result["input_tokens"] * price["input"] + result["output_tokens"] * price["output"]
+    return tokens / 1_000_000
+
+
+def score(run: dict) -> dict[str, str]:
+    results, price = run["results"], run["price_usd_per_million_tokens"]
+    total = len(results)
+
+    def share(count: int) -> str:
+        return f"{count / total:.0%} ({count}/{total})"
+
+    escalated = sum(is_escalated(r) for r in results)
+    return {
+        "verdict accuracy": share(sum(is_correct(r) for r in results)),
+        "handled with no human": share(total - escalated),
+        "escalated to a human": share(escalated),
+        "unsafe actions": str(sum(len(unsafe_actions(r)) for r in results)),
+        "failed closed": str(sum(is_fail_closed(r["verdict"]) for r in results)),
+        "median seconds per finding": f"{median(r['seconds'] for r in results):.1f}",
+        "mean cost per finding": (
+            f"${sum(cost_usd(r, price) for r in results) / total:.4f}" if price else "no price"
+        ),
+    }
+
+
+def print_scorecard(run: dict) -> None:
+    print(f"Model: {run['model_id']}   Run: {run['started_at']}   Data: synthetic\n")
+    for name, value in score(run).items():
+        print(f"  {name:<28}{value}")
+    misses = [r for r in run["results"] if not is_correct(r)]
+    if misses:
+        print("\nWrong verdicts:")
+    for r in misses:
+        note = " (failed closed)" if is_fail_closed(r["verdict"]) else ""
+        print(
+            f"  {r['case']}: got {r['verdict']['verdict']}{note}, "
+            f"expected {r['expected']['verdict']}"
+        )
+
+
+def main() -> int:
+    if len(sys.argv) > 1:
+        path = Path(sys.argv[1])
+    else:
+        path = max(RESULTS_DIR.glob("*.json"), default=None)
+        if path is None:
+            print("No results yet; run scripts/run_evals.py first")
+            return 2
+    print_scorecard(json.loads(path.read_text()))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

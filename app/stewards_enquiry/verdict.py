@@ -75,6 +75,14 @@ def extract_json_object(text: str) -> dict:
     return parsed
 
 
+FAIL_CLOSED_PREFIX = "Automated triage could not produce a valid verdict"
+
+
+def is_fail_closed(verdict: dict) -> bool:
+    """True if this is the fallback verdict, not the model's own needs_human."""
+    return verdict["summary"].startswith(FAIL_CLOSED_PREFIX)
+
+
 def fail_closed_verdict(finding_id: str, reason: str) -> dict:
     """Minimal schema-valid verdict for when triage goes wrong, in any way.
 
@@ -87,10 +95,9 @@ def fail_closed_verdict(finding_id: str, reason: str) -> dict:
         "verdict": "needs_human",
         "confidence": 0.0,
         "severity_assessment": "medium",
-        "summary": (
-            "Automated triage could not produce a valid verdict, so this finding "
-            f"needs human review. Reason: {reason}"
-        )[:800],
+        "summary": (f"{FAIL_CLOSED_PREFIX}, so this finding needs human review. Reason: {reason}")[
+            :800
+        ],
         "evidence": [
             {
                 "tool": "get_finding",

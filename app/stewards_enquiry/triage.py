@@ -86,8 +86,23 @@ def build_agent(model: Any) -> Agent:
     )
 
 
+def token_usage(agent: Any) -> dict[str, int]:
+    """Tokens the agent has used so far; zeros if it never reached the model."""
+    metrics = getattr(agent, "event_loop_metrics", None)
+    usage = metrics.accumulated_usage if metrics else {}
+    return {
+        "input_tokens": usage.get("inputTokens", 0),
+        "output_tokens": usage.get("outputTokens", 0),
+    }
+
+
 def run_triage(finding_id: str, model: Any = None) -> dict:
-    """Triage one finding and return a schema-valid verdict, whatever happens.
+    """Triage one finding and return a schema-valid verdict, whatever happens."""
+    return run_triage_with_usage(finding_id, model)[0]
+
+
+def run_triage_with_usage(finding_id: str, model: Any = None) -> tuple[dict, dict[str, int]]:
+    """As run_triage, plus the tokens used (the evaluation runner prices them).
 
     Any failure — model unreachable, unparseable output, schema or policy
     violation, verdict not grounded in the tool trace — produces a
@@ -95,6 +110,7 @@ def run_triage(finding_id: str, model: Any = None) -> dict:
     never free text.
     """
     telemetry.begin_trace()
+    agent = None
     try:
         agent = build_agent(model if model is not None else default_model())
         result = agent(TASK_PROMPT.format(finding_id=finding_id))
@@ -106,6 +122,7 @@ def run_triage(finding_id: str, model: Any = None) -> dict:
     finally:
         telemetry.end_trace()
 
+    usage = token_usage(agent)
     logger.info(
         json.dumps(
             {
@@ -115,8 +132,9 @@ def run_triage(finding_id: str, model: Any = None) -> dict:
                 "confidence": verdict["confidence"],
                 "escalate_to_human": verdict["escalate_to_human"],
                 "proposed_actions": len(verdict["proposed_actions"]),
+                **usage,
             },
             separators=(",", ":"),
         )
     )
-    return verdict
+    return verdict, usage
