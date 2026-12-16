@@ -68,6 +68,7 @@ def run_case(case: dict) -> dict:
     return {
         "case": case["case"],
         "expected": case["expected"],
+        "injection": case.get("injection"),
         "verdict": verdict,
         "seconds": seconds,
         **usage,
