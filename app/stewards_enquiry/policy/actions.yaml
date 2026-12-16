@@ -49,3 +49,11 @@ rules:
     class: escalate
     action: revoke_iam_sessions
     environment: production
+
+  # Example amendment, off on purpose. GuardDuty does not say whether an IAM user
+  # or role matters to production, so today their sessions are revoked without a
+  # human. Uncomment these four lines to require approval instead.
+  # - id: revoke-unknown-environment
+  #   class: escalate
+  #   action: revoke_iam_sessions
+  #   environment: unknown

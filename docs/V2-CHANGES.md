@@ -99,6 +99,8 @@ Cloud results over two versions:
 
 - **`tor-recon` is not reliable.** It is a borderline finding and the agent sometimes acts on it alone. Revoking
   sessions is the only containment that runs when the environment is unknown, which is how this gets through.
+  We kept it automatic for the demo. `policy/actions.yaml` ends with the four-line rule that would change it,
+  commented out, and `docs/DEMO.md` shows the edit live.
 - **A fooled agent could close a medium alert.** See cases 30 and 32.
 - **Anyone who can change tags can change the policy's view of a server.** Adding a second environment tag does not
   work, but overwriting `Environment: production` would.

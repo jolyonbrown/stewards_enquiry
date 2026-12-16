@@ -124,6 +124,17 @@ What changed in v2, how, and the known gaps: docs/V2-CHANGES.md.
     # point at: executed or pending_approval, the rule that decided, evidence per tool
     # avoid tor-recon live: it is borderline and 3 of 8 cloud runs did not go to plan
 
+**Amend the policy live (1 minute, offline):**
+
+    uv run python scripts/ask_policy.py tor-recon revoke_iam_sessions svc-scanner
+    # autonomous (rule: revoke-sessions)
+    # now uncomment the last four lines of policy/actions.yaml and run it again
+    # escalate (rule: revoke-unknown-environment)
+
+    # the story: the agent sometimes revoked this account's sessions when a human
+    # should have decided. Four lines of policy fix that, without touching the
+    # agent, the prompt or the model. Put the comment back afterwards.
+
 **Full proof (~8 min; run beforehand, show output):**
 
     bash scripts/e2e_remote.sh

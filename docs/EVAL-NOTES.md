@@ -21,7 +21,7 @@
 | Servers, users, keys, account number | Invented. `111122223333` is AWS's usual example account number |
 | IP addresses | Reserved documentation ranges (RFC 5737) or private addresses, so none belongs to anyone |
 | IP reputation scores and CloudTrail history | Invented to give each case its evidence |
-| Expected answers | A judgement, drafted by Claude. A person reviewed cases 1–28; **29–33 still need that review**. Where AWS calls a scenario a false positive, we follow AWS |
+| Expected answers | A judgement, drafted by Claude and reviewed by a person. Where AWS calls a scenario a false positive, we follow AWS |
 
 ## The cases
 

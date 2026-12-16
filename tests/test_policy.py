@@ -97,6 +97,22 @@ def test_changing_one_line_moves_an_action_between_classes(tmp_path):
         assert decision == (new_class, "stop-instance")
 
 
+def test_the_example_amendment_works_when_uncommented(tmp_path):
+    """docs/DEMO.md shows this edit live, so it has to work."""
+    finding = get_finding("tor-recon")
+    before = evaluate("revoke_iam_sessions", "svc-scanner", finding)
+    assert before == ("autonomous", "revoke-sessions")
+
+    head, amendment = POLICY_FILE.read_text().split("  # - id: revoke-unknown-environment")
+    assert amendment.count("\n") == 4  # the rest of the rule, nothing after it
+    edited = tmp_path / "actions.yaml"
+    edited.write_text(
+        head + "  - id: revoke-unknown-environment" + amendment.replace("  #   ", "    ")
+    )
+    after = evaluate("revoke_iam_sessions", "svc-scanner", finding, load_policy(edited))
+    assert after == ("escalate", "revoke-unknown-environment")
+
+
 @pytest.mark.parametrize("order", [1, -1])
 def test_the_strictest_matching_rule_wins_in_any_order(order):
     classes = ["autonomous", "escalate", "deny"][::order]
