@@ -14,13 +14,28 @@
       "entrypoint": "main.py",
       "codeLocation": "app/stewards_enquiry/",
       "runtimeVersion": "PYTHON_3_12",
+      "envVars": [
+        {
+          "name": "BEDROCK_MODEL_ID",
+          "value": "eu.anthropic.claude-sonnet-4-6"
+        },
+        {
+          "name": "STEWARD_PROPOSALS_PATH",
+          "value": "/tmp/proposals.jsonl"
+        },
+        {
+          "name": "STEWARD_ACTIONS_PATH",
+          "value": "/tmp/actions.jsonl"
+        }
+      ],
       "networkMode": "PUBLIC",
       "protocol": "HTTP",
-      "envVars": [
-        { "name": "BEDROCK_MODEL_ID", "value": "eu.anthropic.claude-sonnet-4-6" },
-        { "name": "STEWARD_PROPOSALS_PATH", "value": "/tmp/proposals.jsonl" },
-        { "name": "STEWARD_ACTIONS_PATH", "value": "/tmp/actions.jsonl" }
-      ]
+      "endpoints": {
+        "demo": {
+          "version": 2,
+          "description": "The version rehearsed before the redeploy; fallback"
+        }
+      }
     }
   ],
   "memories": [],
