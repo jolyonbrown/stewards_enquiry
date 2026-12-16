@@ -39,7 +39,8 @@ giving it enough to be dangerous. This demo takes a position:
   ability to act simply does not exist in its permission set. Enforced by IAM
   and by a CI check that fails the build on any mutating SDK call.
 - **Act within policy.** Reversible, non-production actions run alone.
-  Production, stopping servers and disabling keys wait for a human. Anything
+  Containing production, stopping servers and disabling keys wait for a human.
+  Closing an alert below severity 7 is automatic, production or not. Anything
   unlisted is denied. The facts come from the finding, never from the model.
 - **Fail closed.** A verdict that doesn't validate becomes `needs_human`,
   never free text, and none of its actions run.

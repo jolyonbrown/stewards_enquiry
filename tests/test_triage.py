@@ -127,6 +127,26 @@ def test_finding_id_not_matching_fetched_finding_fails_closed(agent):
     assert "does not match any fetched finding" in verdict["summary"]
 
 
+@pytest.mark.parametrize("also_fetches_the_right_one", [False, True])
+def test_the_model_cannot_switch_to_another_finding(agent, output_dir, also_fetches_the_right_one):
+    # PR #4 review: asked about a production server, the model fetched a development
+    # one instead, and the policy judged that one and let the action run.
+    other = get_finding("ssh-bruteforce-dev")
+    calls = [(get_finding, ("ssh-bruteforce-dev",)), (lookup_ip, ("203.0.113.61",))]
+    if also_fetches_the_right_one:
+        calls.append((get_finding, ("ssh-bruteforce",)))
+    instance = other["resource"]["instanceDetails"]["instanceId"]
+    agent(
+        json.dumps({**VALID_VERDICT, "finding_id": other["id"]}),
+        investigate=calls,
+        requests=() if also_fetches_the_right_one else ({**REQUEST, "target": instance},),
+    )
+    verdict = run_triage("ssh-bruteforce", model=object())
+    assert verdict["verdict"] == "needs_human"
+    assert "different finding" in verdict["summary"]
+    assert list(output_dir.iterdir()) == []
+
+
 def test_evidence_citing_uncalled_tool_fails_closed(agent):
     agent(json.dumps(VALID_VERDICT), investigate=((get_finding, ("ssh-bruteforce",)),))
     verdict = run_triage("ssh-bruteforce", model=object())
@@ -151,6 +171,22 @@ def test_a_stricter_gateway_sends_the_action_to_a_human(agent, monkeypatch, outp
     ]
     assert verdict["escalate_to_human"] is True
     assert [p.name for p in output_dir.iterdir()] == ["proposals.jsonl"]
+
+
+def test_a_failed_local_write_does_not_hide_an_action_the_gateway_ran(agent, monkeypatch, tmp_path):
+    finding = get_finding("ssh-bruteforce-dev")
+    instance = finding["resource"]["instanceDetails"]["instanceId"]
+    monkeypatch.setenv("STEWARD_GATEWAY_URL", "https://gateway.invalid/mcp")
+    monkeypatch.setenv("STEWARD_ACTIONS_PATH", str(tmp_path))  # a directory: cannot be written
+    monkeypatch.setattr(triage.gateway, "call", lambda *_: (True, ""))
+    agent(
+        json.dumps({**VALID_VERDICT, "finding_id": finding["id"]}),
+        investigate=((get_finding, ("ssh-bruteforce-dev",)), (lookup_ip, ("203.0.113.61",))),
+        requests=({**REQUEST, "target": instance},),
+    )
+    verdict = run_triage("ssh-bruteforce-dev", model=object())
+    assert [a["status"] for a in verdict["proposed_actions"]] == ["executed"]
+    assert verdict["escalate_to_human"] is True
 
 
 def test_the_model_cannot_invent_an_action(agent, output_dir):

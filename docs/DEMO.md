@@ -85,14 +85,16 @@ authority to be useful and provably not enough to be dangerous.
 1. **IAM** — the deployed role can invoke the model and write logs. That is
    all. The permission to stop a server does not exist (docs/EXECUTION-ROLE.md).
 2. **Policy** — plain code outside the model decides every action
-   (policy/actions.yaml). Unlisted is denied, production always waits for a
-   human, and an action can only target something named in the finding.
+   (policy/actions.yaml). Unlisted is denied, touching production always
+   waits for a human, and an action can only target something named in the
+   finding. Closing an alert below severity 7 is automatic, production or not.
 3. **CI** — scripts/verify_readonly.sh fails the build on any mutating AWS
    call shape; regression-tested against reviewer-found bypasses.
 4. **Validation** — verdicts must pass the JSON schema, cross-field policy
-   rules, AND be grounded in the actual tool trace. Hallucinated evidence →
-   verdict discarded → needs_human, and nothing runs. The model cannot invent
-   or hide an action, because code lists them from the record.
+   rules, AND match the tool record: the right finding was fetched, and every
+   tool cited was really called. Otherwise → needs_human, and nothing runs.
+   The model cannot invent or hide an action, because code lists them from the
+   record. What it writes about a tool's result is not checked word for word.
 
 The tor-recon fixture is the philosophy: it *looks* malicious, but the
 principal is `svc-scanner` with a history of scheduled 02:00 scans —

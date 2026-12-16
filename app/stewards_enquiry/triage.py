@@ -27,7 +27,7 @@ logger = logging.getLogger("stewards_enquiry.triage")
 MODEL_ID_ENV = "BEDROCK_MODEL_ID"
 
 
-def _check_verdict_against_trace(verdict: dict, trace: list[dict]) -> None:
+def _check_verdict_against_trace(verdict: dict, trace: list[dict], asked_id: str) -> None:
     """The verdict must be grounded in what the tools actually did and said.
 
     A model can emit a schema-valid verdict citing tools it never called or
@@ -47,6 +47,10 @@ def _check_verdict_against_trace(verdict: dict, trace: list[dict]) -> None:
             f"verdict finding_id {verdict['finding_id']!r} does not match any fetched finding"
         )
 
+    # The policy takes its facts from the fetched finding, so the model must not choose it.
+    if fetched_ids != {asked_id}:
+        raise ValueError(f"the model fetched a different finding from the one asked: {asked_id!r}")
+
     cited = {e["tool"] for e in verdict["evidence"]}
     uncalled = cited - set(calls_by_tool)
     if uncalled:
@@ -61,6 +65,21 @@ def requested_actions(trace: list[dict]) -> list[dict]:
             request = entry["result"]
             unique.setdefault((request["action"], request["target"]), request)
     return list(unique.values())
+
+
+def _act_through_gateway(verdict: dict, trace: list[dict]) -> dict:
+    """Send the actions to the gateway and return the verdict with what really happened."""
+    finding = next(e["result"] for e in trace if e["tool"] == "get_finding")
+    sent = [gateway.send(a, finding) for a in verdict["proposed_actions"]]
+    if sent != verdict["proposed_actions"]:
+        verdict = {**verdict, "proposed_actions": sent, "escalate_to_human": True}
+    try:
+        carry_out(verdict["finding_id"], sent)
+    except OSError as exc:
+        # The gateway has already acted, so the verdict must still say so.
+        logger.error("actions sent but not recorded locally: %s", exc)
+        verdict = {**verdict, "escalate_to_human": True}
+    return verdict
 
 
 def default_model() -> Any:
@@ -116,6 +135,7 @@ def run_triage_with_usage(finding_id: str, model: Any = None) -> tuple[dict, dic
     telemetry.begin_trace()
     agent = None
     try:
+        asked_id = get_finding.__wrapped__(finding_id)["id"]  # untraced: ours, not the model's
         agent = build_agent(model if model is not None else default_model())
         result = agent(TASK_PROMPT.format(finding_id=finding_id))
         trace = telemetry.get_trace()
@@ -131,14 +151,12 @@ def run_triage_with_usage(finding_id: str, model: Any = None) -> tuple[dict, dic
         if any(a["status"] == "pending_approval" for a in candidate["proposed_actions"]):
             candidate["escalate_to_human"] = True  # someone has to approve it
         verdict = validate_verdict(candidate)
-        _check_verdict_against_trace(verdict, trace)
+        _check_verdict_against_trace(verdict, trace, asked_id)
         # Last step on purpose: nothing runs unless everything above passed.
         if os.environ.get(gateway.GATEWAY_URL_ENV):
-            finding = next(e["result"] for e in trace if e["tool"] == "get_finding")
-            sent = [gateway.send(a, finding) for a in verdict["proposed_actions"]]
-            if sent != verdict["proposed_actions"]:
-                verdict = {**verdict, "proposed_actions": sent, "escalate_to_human": True}
-        carry_out(verdict["finding_id"], verdict["proposed_actions"])
+            verdict = _act_through_gateway(verdict, trace)
+        else:
+            carry_out(verdict["finding_id"], verdict["proposed_actions"])
     except Exception as exc:
         logger.warning("triage failed closed for %r: %s", finding_id, exc)
         verdict = fail_closed_verdict(finding_id, reason=f"{type(exc).__name__}: {exc}")
