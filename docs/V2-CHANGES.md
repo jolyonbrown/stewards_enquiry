@@ -101,6 +101,10 @@ Cloud results over two versions:
 
 `scripts/e2e_remote.sh` therefore failed both times, on `tor-recon` only.
 
+Version 3 was deployed later the same day with the fixes from the PR #4 reviews. The three SSH findings were run twice
+each and all went as expected; `crypto-mining` and `tor-recon` were not re-run on it. The earlier version stays
+available as the `demo` endpoint, as a fallback.
+
 ## Cedar and AgentCore Gateway
 
 The same rules now exist as Cedar policies on a separate gateway. All 304 live test requests matched `actions.yaml`.
