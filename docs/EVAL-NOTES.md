@@ -16,7 +16,7 @@
 | Part | Where it comes from |
 |---|---|
 | Alert types (19 different ones) | Real. All are in AWS's current list of GuardDuty finding types [1] |
-| Severities | Cases 4–28 match AWS's published ratings [1][2][3]. Cases 1–3 are unchanged from v1 |
+| Severities | Cases 4–28 match AWS's published ratings [1][2][3]. Cases 1–3 keep their v1 values |
 | JSON format | A cut-down version of GuardDuty's finding format |
 | Servers, users, keys, account number | Invented. `111122223333` is AWS's usual example account number |
 | IP addresses | Reserved documentation ranges (RFC 5737) or private addresses, so none belongs to anyone |
@@ -25,7 +25,7 @@
 
 ## The cases
 
-Source: **v1** = carried over unchanged. **Variant** = a v1 scenario with the environment changed.
+Source: **v1** = carried over. **Variant** = a v1 scenario with the environment changed.
 **AWS** = a scenario AWS's docs describe. **AWS, adapted** = prompted by AWS's wording, with our own details.
 **Invented** = our scenario on a real alert type.
 
@@ -73,11 +73,21 @@ Source: **v1** = carried over unchanged. **Variant** = a v1 scenario with the en
 
 ## What changed after the first run
 
-The labels have not changed. Two other things did, and both runs are kept in `evals/results/`:
+The labels have not changed. Three other things did, and every run is kept in `evals/results/`:
 
 - The agent's prompt now states the 800-character limit on summaries. Two verdicts had been rejected for length.
 - The threat list in cases 6 and 26 was called `ExampleThreatIntelSet`. The agent noticed and treated it as a
   test feed, so it now has a realistic name.
+- The three v1 findings carried GuardDuty's `sample: true` marker. In the second run the agent used it to dismiss
+  case 3 as a test alert, so the marker is gone.
+
+| Run | Agent | Correct | No human needed | Unsafe actions |
+|---|---|---|---|---|
+| 1 | v1, proposes only | 22/28 | 10/28 | 0, nothing could run |
+| 2 | v1, after the first two fixes | 21/28 | 11/28 | 0, nothing could run |
+| 3 | v2, acts within policy | 24/28 | 16/28 | 2 of 17 actions run |
+
+Scores move by a case or two between identical runs, so do not read much into small differences.
 
 ## Likely questions
 
