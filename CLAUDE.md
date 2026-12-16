@@ -5,9 +5,13 @@
 **Steward's Enquiry** is a security-alert triage agent running on Amazon Bedrock
 AgentCore Runtime. It takes an Amazon GuardDuty finding as input, enriches it
 with context (IP reputation, CloudTrail activity), reasons about severity and
-false-positive likelihood, and produces a structured **verdict** with
-**proposed** containment actions. It never executes anything: every action is a
-proposal awaiting human approval.
+false-positive likelihood, and produces a structured **verdict**. Where
+something should be done it requests an **action**, and a policy outside the
+model decides: run it, ask a human, or deny it. Running is **simulated**: no AWS
+resource is ever changed.
+
+This file describes v2. v1 (tag `v1`) only proposed actions; every one waited for
+a human. `docs/V2-CHANGES.md` records what changed and why.
 
 This is a two-day reference build demonstrating that detection and response can
 be agentified *without* surrendering control — governance expressed in code,
@@ -23,16 +27,25 @@ conflicts with an invariant, the invariant wins and the phase goal shrinks.
    create, modify, or delete anything. Allowed API verbs: `Get*`, `List*`,
    `Describe*`, `Lookup*`. Nothing else. This applies to live mode, tests,
    and any helper scripts.
-2. **Propose, never act.** `propose_containment` returns a structured proposal
-   with `status: pending_approval` and appends it to a local
-   `proposals.jsonl`. There is no code path that executes a containment
-   action. Do not build an "approve and execute" path — approval workflow is
-   explicitly out of scope for v1 (see PLAN.md stretch goals for the
-   non-executing state transition).
+2. **Act only within policy.** The agent may act without a human, but only where
+   `policy/actions.yaml` says so. The rules that keep this safe:
+   - Code decides (`policy.py`), never the model, using facts from the finding
+     the caller asked about and no other.
+   - Anything no rule matches is denied. If several match, the strictest wins.
+     The target must be an exact identifier in that finding.
+   - Containing production, stopping an instance and disabling a key always wait
+     for a human. So does closing a finding of severity 7 or above.
+   - Nothing runs until the whole verdict has validated. A `needs_human` verdict
+     runs nothing.
+   - The executor is simulated: `executed` is a line in `actions.jsonl`,
+     `pending_approval` a line in `proposals.jsonl`. Do not connect it to real
+     AWS actions, and do not build an "approve and execute" path.
+   - Widening what runs without a human is the owner's decision. Change the YAML
+     and the Cedar policies together, and re-run the evaluation.
 3. **Verdicts validate or fail closed.** Every verdict must validate against
    `schemas/verdict.schema.json`. On validation failure, emit a minimal
    verdict with `verdict: needs_human` and `escalate_to_human: true` rather
-   than raising or emitting free text.
+   than raising or emitting free text, and run none of its actions.
 4. **Offline-first.** The default mode runs entirely from `fixtures/` with no
    AWS credentials and no network calls. Live mode (real GuardDuty /
    CloudTrail reads) sits behind `STEWARD_LIVE=1`. The demo must work on a
@@ -66,14 +79,15 @@ Sonnet cross-region inference profile:
                  │                                              │
  GuardDuty       │  ┌────────────┐     ┌──────────────────┐     │
  finding ───────▶│  │ triage      │────▶│ Claude on Bedrock │     │   verdict.json
- (fixture or     │  │ entrypoint  │◀────│ (tool-use loop)   │     │──▶ + proposals.jsonl
- live GetFinding)│  └────────────┘     └──────┬───────────┘     │   (pending_approval)
+ (fixture or     │  │ entrypoint  │◀────│ (tool-use loop)   │     │──▶ + actions.jsonl
+ live GetFinding)│  └────────────┘     └──────┬───────────┘     │    + proposals.jsonl
                  │                            │ tools            │
                  │        ┌───────────────────┼───────────────┐  │
                  │        ▼           ▼       ▼           ▼   │  │
-                 │  get_finding  lookup_ip  query_     propose_ │  │
-                 │  (read-only)  (fixture/  cloudtrail continment│ │
-                 │               feed)      (read-only) (NO-OP)  │  │
+                 │  get_finding  lookup_ip  query_     request_ │  │
+                 │  (read-only)  (fixture/  cloudtrail action   │  │
+                 │               feed)      (read-only) (policy │  │
+                 │                                      decides)│  │
                  └──────────────────────────────────────────────┘
                         every step → structured logs + OTel traces
 ```
@@ -108,7 +122,7 @@ Sonnet cross-region inference profile:
 | `get_finding` | `(finding_id: str) -> dict` | Load matching JSON from `fixtures/findings/` | `guardduty:GetFindings` | Must be the agent's first tool call |
 | `lookup_ip` | `(ip: str) -> dict` | Lookup in `fixtures/ip_reputation.json`, `_default` on miss | Same fixture file (a real feed is a stretch goal) | Never call external reputation APIs in v1 |
 | `query_cloudtrail` | `(principal: str, hours: int = 24) -> list[dict]` | Filter `fixtures/cloudtrail_events.json` | `cloudtrail:LookupEvents` | Read-only; cap at 50 events returned |
-| `propose_containment` | `(action: str, target: str, justification: str, risk_if_wrong: str) -> dict` | Append to `proposals.jsonl`, return proposal | Identical — **live mode changes nothing** | `requires_approval` always `true`; `status` always `pending_approval`; action must be from the enum in the verdict schema |
+| `request_action` | `(action: str, target: str, justification: str, risk_if_wrong: str) -> dict` | Record the request and the policy's decision; runs nothing itself | Identical — **live mode changes nothing** | `status` is `executed`, `pending_approval` or `denied`, set by `policy.py`, with the rule that decided; the simulated executor runs only after the verdict validates |
 
 ## Triage policy (encode this in the system prompt)
 
@@ -120,7 +134,7 @@ Sonnet cross-region inference profile:
   principal's intent is plausibly legitimate (e.g. a scanner service account
   that might be an authorised pentest), evidence conflicts, or severity ≥ 7
   with confidence < 0.7.
-- Proposals must be proportionate: an SSH brute-force against one instance
+- Requested actions must be proportionate: an SSH brute-force against one instance
   justifies isolating that instance's security group, not stopping the fleet.
 - Every verdict `summary` is written for a SOC analyst: plain language, ≤ 4
   sentences, UK spelling, no melodrama.
