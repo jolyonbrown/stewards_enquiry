@@ -105,8 +105,10 @@ then `export AWS_PROFILE=<your-profile> AWS_REGION=eu-west-2`
 **2 minutes, offline:**
 
     head -20 fixtures/findings/ssh-bruteforce.json   # a GuardDuty alert
-    uv run pytest -q                                 # 121 tests, zero creds
+    uv run pytest -q                                 # full suite, zero creds
     cat tests/golden/tor-recon.verdict.json          # choosing NOT to be confident
+
+Where the evaluation findings come from, with lines to say: docs/EVAL-NOTES.md.
 
 **5 minutes, live cloud triage:**
 
