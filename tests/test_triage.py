@@ -134,6 +134,25 @@ def test_evidence_citing_uncalled_tool_fails_closed(agent):
     assert "never called" in verdict["summary"]
 
 
+def test_a_stricter_gateway_sends_the_action_to_a_human(agent, monkeypatch, output_dir):
+    # The local policy would isolate this development server without asking.
+    finding = get_finding("ssh-bruteforce-dev")
+    instance = finding["resource"]["instanceDetails"]["instanceId"]
+    monkeypatch.setenv("STEWARD_GATEWAY_URL", "https://gateway.invalid/mcp")
+    monkeypatch.setattr(triage.gateway, "call", lambda group, *_: (group == "Propose", ""))
+    agent(
+        json.dumps({**VALID_VERDICT, "finding_id": finding["id"]}),
+        investigate=((get_finding, ("ssh-bruteforce-dev",)), (lookup_ip, ("203.0.113.61",))),
+        requests=({**REQUEST, "target": instance},),
+    )
+    verdict = run_triage("ssh-bruteforce-dev", model=object())
+    assert [(a["status"], a["rule"]) for a in verdict["proposed_actions"]] == [
+        ("pending_approval", "cedar")
+    ]
+    assert verdict["escalate_to_human"] is True
+    assert [p.name for p in output_dir.iterdir()] == ["proposals.jsonl"]
+
+
 def test_the_model_cannot_invent_an_action(agent, output_dir):
     agent(json.dumps(VALID_VERDICT), requests=())  # lists an action it never requested
     assert run_triage("ssh-bruteforce", model=object())["proposed_actions"] == []

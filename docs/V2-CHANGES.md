@@ -1,7 +1,7 @@
 # What changed in v2, and how
 
 Written 2026-12-16. Covers v2 steps 1 to 4 (the evaluation set, acting within policy,
-prompt-injection cases, and the model comparison) and the deployment.
+prompt-injection cases, and the model comparison), the deployment, and the Cedar policies from step 5.
 
 **In one line:** v1 could only propose. v2 runs routine, reversible actions itself, sends the rest to a human,
 and is measured by an evaluation set. Actions are simulated: no AWS resource is ever changed.
@@ -100,6 +100,11 @@ Cloud results over two versions:
 | `tor-recon` | 8 | 5 as expected, 1 failed closed (since fixed), **2 called a real threat and the sessions were revoked** |
 
 `scripts/e2e_remote.sh` therefore failed both times, on `tor-recon` only.
+
+## Cedar and AgentCore Gateway
+
+The same rules now exist as Cedar policies on a separate gateway. All 304 live test requests matched `actions.yaml`.
+The deployed agent is not connected to it yet. Details, demo and limits: [CEDAR.md](CEDAR.md).
 
 ## Known gaps
 

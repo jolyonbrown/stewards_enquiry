@@ -25,7 +25,9 @@ GuardDuty finding ──▶ enrich ──▶ reason ──▶ verdict + requeste
 
 **What is simulated:** running an action appends a line to `actions.jsonl`. No
 AWS resource is ever changed. **What enforces the policy:** local code
-(`policy.py`), not AgentCore Gateway.
+(`policy.py`), including in the deployed agent. The same rules also exist as
+Cedar policies on AgentCore Gateway, which the agent can be pointed at as a
+second check: see `docs/CEDAR.md`.
 
 ## Why it's built this way
 

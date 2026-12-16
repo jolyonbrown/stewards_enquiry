@@ -15,6 +15,7 @@ from typing import Any
 
 from strands import Agent, tool
 
+import gateway
 import telemetry
 from executor import carry_out
 from prompts import SYSTEM_PROMPT, TASK_PROMPT
@@ -132,6 +133,11 @@ def run_triage_with_usage(finding_id: str, model: Any = None) -> tuple[dict, dic
         verdict = validate_verdict(candidate)
         _check_verdict_against_trace(verdict, trace)
         # Last step on purpose: nothing runs unless everything above passed.
+        if os.environ.get(gateway.GATEWAY_URL_ENV):
+            finding = next(e["result"] for e in trace if e["tool"] == "get_finding")
+            sent = [gateway.send(a, finding) for a in verdict["proposed_actions"]]
+            if sent != verdict["proposed_actions"]:
+                verdict = {**verdict, "proposed_actions": sent, "escalate_to_human": True}
         carry_out(verdict["finding_id"], verdict["proposed_actions"])
     except Exception as exc:
         logger.warning("triage failed closed for %r: %s", finding_id, exc)

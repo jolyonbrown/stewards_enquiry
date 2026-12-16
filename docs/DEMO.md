@@ -141,6 +141,9 @@ What changed in v2, how, and the known gaps: docs/V2-CHANGES.md.
     # should have decided. Four lines of policy fix that, without touching the
     # agent, the prompt or the model. Put the comment back afterwards.
 
+**The same policy in Cedar, enforced by AWS (2 minutes, live):** docs/CEDAR.md has
+the commands and lines to say.
+
 **Full proof (~8 min; run beforehand, show output):**
 
     bash scripts/e2e_remote.sh

@@ -22,3 +22,4 @@ actions.jsonl
 
 # Node cruft from the CLI tooling
 node_modules/
+gateway/build.json
